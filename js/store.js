@@ -1,0 +1,91 @@
+// All data lives on the device in localStorage.
+const KEY = 'bite-log.v1';
+
+const today = () => dateKey(new Date());
+export function dateKey(d) {
+  const z = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+export function parseKey(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
+export function addDays(k, n) { const d = parseKey(k); d.setDate(d.getDate() + n); return dateKey(d); }
+
+const blank = () => ({
+  // Target history: each change applies from its date onward, so old days keep the target they had.
+  targets: [],
+  days: {}, // { 'YYYY-MM-DD': [entry] }
+  customFoods: [],
+  settings: { apiKey: '', useAI: false, model: '' },
+  onboarded: false,
+});
+
+let state = load();
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return { ...blank(), ...JSON.parse(raw) };
+  } catch {}
+  return blank();
+}
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn('Save failed', e); }
+}
+
+export const getState = () => state;
+
+export function targetFor(day) {
+  const list = state.targets.filter((t) => t.from <= day).sort((a, b) => a.from.localeCompare(b.from));
+  return list[list.length - 1] || state.targets.slice().sort((a, b) => a.from.localeCompare(b.from))[0] || { kcal: 2000, protein: 120 };
+}
+
+export function setTargets(kcal, protein) {
+  const from = today();
+  state.targets = state.targets.filter((t) => t.from !== from);
+  state.targets.push({ from, kcal, protein });
+  state.onboarded = true;
+  save();
+}
+
+export const entriesFor = (day) => state.days[day] || [];
+
+export function addEntry(day, entry) {
+  (state.days[day] ||= []).push(entry);
+  state.days[day].sort((a, b) => a.time.localeCompare(b.time));
+  save();
+}
+
+export function updateEntry(day, id, patch) {
+  const e = entriesFor(day).find((x) => x.id === id);
+  if (e) Object.assign(e, patch);
+  save();
+}
+
+export function deleteEntry(day, id) {
+  state.days[day] = entriesFor(day).filter((x) => x.id !== id);
+  if (!state.days[day].length) delete state.days[day];
+  save();
+}
+
+export function saveCustomFood(food) {
+  state.customFoods = state.customFoods.filter((f) => f.name.toLowerCase() !== food.name.toLowerCase());
+  state.customFoods.push(food);
+  save();
+}
+export function deleteCustomFood(name) {
+  state.customFoods = state.customFoods.filter((f) => f.name !== name);
+  save();
+}
+
+export function setSettings(patch) { Object.assign(state.settings, patch); save(); }
+
+export function exportData() { return JSON.stringify(state, null, 2); }
+export function importData(json) {
+  const data = JSON.parse(json);
+  if (!data || typeof data !== 'object' || !data.days) throw new Error('This is not a Bite backup file.');
+  state = { ...blank(), ...data };
+  save();
+}
+export function resetAll() { state = blank(); save(); }
+
+export { today };
