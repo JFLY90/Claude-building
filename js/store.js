@@ -14,6 +14,7 @@ const blank = () => ({
   targets: [],
   days: {}, // { 'YYYY-MM-DD': [entry] }
   customFoods: [],
+  saved: [], // favourite meals: [{ id, name, text, items }]
   weights: [], // [{ date: 'YYYY-MM-DD', kg }]
   profile: null, // { sex, birthYear, heightCm, activity }
   goal: null, // { kg, date, startKg, startDate }
@@ -95,6 +96,12 @@ export function saveCustomFood(food) {
   state.customFoods.push(food);
   save();
 }
+export function saveFavourite(fav) {
+  state.saved = [fav, ...(state.saved || []).filter((f) => f.name.toLowerCase() !== fav.name.toLowerCase())];
+  save();
+}
+export function deleteFavourite(id) { state.saved = (state.saved || []).filter((f) => f.id !== id); save(); }
+
 export function deleteCustomFood(name) {
   state.customFoods = state.customFoods.filter((f) => f.name !== name);
   save();

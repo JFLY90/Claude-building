@@ -15,13 +15,15 @@ const num = (s) => { const v = parseFloat(String(s ?? '').trim().replace(',', '.
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 // Shown in Settings so you can check which version the phone is running.
-const APP_VERSION = '1.3 (new look)';
+const APP_VERSION = '1.4 (rings & saved foods)';
 
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const MEAL_LABEL = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snacks' };
 const ICON = {
   left: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
   right: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
+  star: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.8l2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.7-5 2.7 1-5.6-4.1-3.9 5.6-.8z"/></svg>',
+  spark: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>',
   camera: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
 };
 
@@ -78,42 +80,42 @@ function meter({ label, color, value, target, unit, decimals = 0 }) {
     </div>`;
 }
 
-// Compact bar used beside the calorie ring.
-function miniMeter({ label, color, value, target, unit }) {
-  const pct = target ? value / target : 0;
-  const done = pct >= 1;
-  return `
-    <div class="mini">
-      <div class="mini-head"><span>${label}</span><span class="num"><b>${fmt(value)}</b> / ${fmt(target)} ${unit}</span></div>
-      <div class="bar thin" role="progressbar" aria-label="${label}" aria-valuenow="${Math.round(pct * 100)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(pct, 1) * 100}%;background:${color}"></span></div>
-      <div class="mini-foot">${done ? '<span class="ok">✓ Target reached</span>' : `${fmt(target - value)} ${unit} to go`}</div>
-    </div>`;
+// Short label for a logged meal: its first foods, e.g. "Greek yoghurt, Banana +1".
+function shortLabel(e) {
+  const names = (e.items || []).map((i) => i.name);
+  if (!names.length) return e.text.split(/\s+/).slice(0, 3).join(' ');
+  const head = names.slice(0, 2).join(', ');
+  return names.length > 2 ? `${head} +${names.length - 2}` : head;
 }
 
+const RINGS = [
+  { key: 'kcal', label: 'Calories', unit: 'kcal', color: 'var(--kcal)', r: 58 },
+  { key: 'protein', label: 'Protein', unit: 'g', color: 'var(--protein)', r: 45 },
+  { key: 'fiber', label: 'Fibre', unit: 'g', color: 'var(--fiber)', r: 32 },
+];
+
 function summaryCard(t, target) {
-  const pct = target.kcal ? t.kcal / target.kcal : 0;
-  const left = Math.round(target.kcal - t.kcal);
-  const R = 52, C = 2 * Math.PI * R;
+  const ring = (g) => {
+    const pct = target[g.key] ? t[g.key] / target[g.key] : 0;
+    const C = 2 * Math.PI * g.r;
+    return `<circle cx="70" cy="70" r="${g.r}" class="ring-track" style="stroke:color-mix(in srgb, ${g.color} 16%, var(--track))"/>
+      <circle cx="70" cy="70" r="${g.r}" class="ring-fill" style="stroke:${g.color}" stroke-dasharray="${(Math.min(pct, 1) * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 70 70)"/>`;
+  };
+  const row = (g) => {
+    const v = t[g.key], goal = target[g.key], left = goal - v;
+    const foot = left >= 0 ? (g.key !== 'kcal' && left < 0.5 ? '<span class="ok">✓ Target reached</span>' : `${fmt(left)} ${g.unit} left`)
+      : g.key === 'kcal' ? `<span class="over">${fmt(-left)} kcal over</span>` : '<span class="ok">✓ Target reached</span>';
+    return `<div class="ring-row">
+      <div class="ring-row-head"><span><i style="background:${g.color}"></i>${g.label}</span><span class="ring-row-foot num">${foot}</span></div>
+      <div class="ring-row-val num"><b>${fmt(v)}</b> / ${fmt(goal)} ${g.unit}</div>
+    </div>`;
+  };
+  const label = RINGS.map((g) => `${g.label} ${fmt(t[g.key])} of ${fmt(target[g.key])} ${g.unit}`).join(', ');
   return `
     <section class="card summary">
-      <div class="ring" role="img" aria-label="${fmt(t.kcal)} of ${fmt(target.kcal)} kcal eaten">
-        <svg viewBox="0 0 128 128" aria-hidden="true">
-          <circle cx="64" cy="64" r="${R}" class="ring-track"/>
-          <circle cx="64" cy="64" r="${R}" class="ring-fill" stroke-dasharray="${(Math.min(pct, 1) * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 64 64)"/>
-        </svg>
-        <div class="ring-text">
-          <b class="big num">${fmt(Math.abs(left))}</b>
-          <small${left < 0 ? ' class="over"' : ''}>${left < 0 ? 'kcal over' : 'kcal left'}</small>
-        </div>
-      </div>
-      <div class="summary-side">
-        ${miniMeter({ label: 'Protein', color: 'var(--protein)', value: t.protein, target: target.protein, unit: 'g' })}
-        ${miniMeter({ label: 'Fibre', color: 'var(--fiber)', value: t.fiber, target: target.fiber, unit: 'g' })}
-      </div>
-      <div class="summary-foot num">
-        <span><b>${fmt(t.kcal)}</b> / ${fmt(target.kcal)} kcal eaten</span>
-        <span>Carbs ${fmt(t.carbs)} g · Fat ${fmt(t.fat)} g</span>
-      </div>
+      <svg class="rings" viewBox="0 0 140 140" role="img" aria-label="${label}">${RINGS.map(ring).join('')}</svg>
+      <div class="summary-side">${RINGS.map(row).join('')}</div>
+      <div class="summary-foot num"><span>Carbs <b>${fmt(t.carbs)}</b> g</span><span>Fat <b>${fmt(t.fat)}</b> g</span></div>
     </section>`;
 }
 
@@ -180,12 +182,13 @@ function renderToday() {
       <div class="seg block" role="radiogroup" aria-label="Meal">
         ${MEALS.map((m) => `<button class="${m === meal ? 'on' : ''}" data-meal="${m}" role="radio" aria-checked="${m === meal}">${MEAL_LABEL[m].replace('Snacks', 'Snack')}</button>`).join('')}
       </div>
-      <div class="row actions-row">
-        <button class="btn ghost" id="photo" aria-label="Estimate from a photo">${ICON.camera}<span>Photo</span></button>
-        <button class="btn" id="estimate" style="flex:1">${aiOn ? 'Estimate with AI' : 'Estimate nutrition'}</button>
+      <div class="actions3">
+        <button class="btn" id="saved-open">${ICON.star}<span>Saved</span></button>
+        <button class="btn" id="photo" aria-label="Estimate from a photo">${ICON.camera}<span>Photo</span></button>
+        <button class="btn" id="estimate" aria-label="${aiOn ? 'Estimate with AI' : 'Estimate nutrition'}">${ICON.spark}<span>Estimate</span></button>
       </div>
       <input type="file" id="photo-input" accept="image/*" hidden>
-      ${recent.length ? `<div class="recent-label">Recent</div><div class="chips scroll" aria-label="Recent">${recent.map((e) => `<button class="chip recent" data-recent="${esc(e.text)}">${esc(e.text)}</button>`).join('')}</div>` : ''}
+      ${recent.length ? `<div class="recent-label">Recent</div><div class="chips scroll" aria-label="Recent">${recent.map((e) => `<button class="chip recent" data-recent="${esc(e.text)}" title="${esc(e.text)}">${esc(shortLabel(e))}</button>`).join('')}</div>` : ''}
     </section>
 
     <section class="card coach">
@@ -216,6 +219,7 @@ function renderToday() {
   $$('[data-recent]').forEach((b) => b.onclick = () => { ui.draftText = b.dataset.recent; ta.value = ui.draftText; ta.focus(); });
   $$('[data-idea]').forEach((b) => b.onclick = () => startReview(b.dataset.idea, c.slot || meal, false));
   $$('[data-entry]').forEach((b) => b.onclick = () => openEntry(b.dataset.entry));
+  $('#saved-open').onclick = () => openSaved(ui.meal || meal);
   $('#photo').onclick = () => {
     if (!st.settings.apiKey) { photoNeedsKey(); return; }
     $('#photo-input').click();
@@ -236,6 +240,60 @@ function renderToday() {
   };
 }
 
+// ---------- Saved foods: one tap to log ----------
+function savedList() {
+  const st = store.getState();
+  const favs = (st.saved || []).map((f) => ({ kind: 'fav', id: f.id, name: f.name, t: totals(f.items), sub: f.items.length > 1 ? f.items.map((i) => i.name).join(', ') : f.items[0]?.portion || '' }));
+  const customs = st.customFoods.map((f) => ({ kind: 'custom', id: f.name, name: f.name, t: { kcal: f.kcal, protein: f.protein, fiber: f.fiber || 0 }, sub: f.portion }));
+  return [...favs, ...customs];
+}
+
+function itemsForSaved(s) {
+  const st = store.getState();
+  if (s.kind === 'fav') {
+    const f = (st.saved || []).find((x) => x.id === s.id);
+    return { text: f.name, items: structuredClone(f.items).map((i) => ({ ...i, id: uid() })) };
+  }
+  return { text: s.name, items: parseMeal(s.name, st.customFoods).items };
+}
+
+function openSaved(meal) {
+  let m = meal;
+  const list = savedList();
+  openSheet(`
+    <h2>Saved foods</h2>
+    <p class="note">Tap + to log it straight away. Tap the name to check or change it first.</p>
+    <div class="seg block" role="radiogroup" aria-label="Meal">
+      ${MEALS.map((x) => `<button class="${x === m ? 'on' : ''}" data-smeal="${x}" role="radio" aria-checked="${x === m}">${MEAL_LABEL[x].replace('Snacks', 'Snack')}</button>`).join('')}
+    </div>
+    ${list.length ? `<div class="saved-list">${list.map((s, i) => `
+      <div class="saved-row">
+        <button class="saved-name" data-sopen="${i}"><b>${esc(s.name)}</b><small class="num">${fmt(s.t.kcal)} kcal · ${fmt(s.t.protein)} g protein · ${fmt(s.t.fiber)} g fibre${s.sub ? ` · ${esc(s.sub)}` : ''}</small></button>
+        <button class="addbtn" data-sadd="${i}" aria-label="Log ${esc(s.name)}">+</button>
+      </div>`).join('')}</div>`
+    : `<div class="empty">Nothing saved yet.<br><small>When you check a meal before saving it, tap <b>Save to my foods</b>. Your coffee, usual breakfast or protein shake is then one tap away.</small></div>`}
+    <div class="actions"><button class="btn ghost" data-close>Close</button></div>`);
+  const body = $('#sheet-body');
+  $$('[data-smeal]', body).forEach((b) => b.onclick = () => {
+    m = b.dataset.smeal;
+    $$('[data-smeal]', body).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
+  });
+  $$('[data-sadd]', body).forEach((b) => b.onclick = () => {
+    const s = list[+b.dataset.sadd];
+    const { text, items } = itemsForSaved(s);
+    store.addEntry(ui.day, { id: uid(), time: ui.day === store.today() ? nowTime() : '12:00', meal: m, text, items, source: 'saved' });
+    const t2 = totals(items);
+    closeSheet(); render();
+    toast(`Added ${s.name} to ${MEAL_LABEL[m].toLowerCase()} · ${fmt(t2.kcal)} kcal`);
+  });
+  $$('[data-sopen]', body).forEach((b) => b.onclick = () => {
+    const s = list[+b.dataset.sopen];
+    const { text, items } = itemsForSaved(s);
+    draft = { text, meal: m, items, unknown: [], source: 'saved', fromSaved: true, editing: null };
+    renderReview();
+  });
+}
+
 // ---------- Review / edit sheet ----------
 let draft = null;
 
@@ -251,7 +309,7 @@ async function startReview(text, meal, useAI) {
   const st = store.getState();
   if (useAI) {
     const btn = $('#estimate');
-    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Estimating…'; }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span><span>Estimating…</span>'; }
     try {
       const items = await estimateWithClaude(text, st.settings.apiKey, st.settings.model || DEFAULT_MODEL);
       draft = { text, meal, items, unknown: [], source: 'ai', editing: null };
@@ -260,7 +318,7 @@ async function startReview(text, meal, useAI) {
       const r = parseMeal(text, st.customFoods);
       draft = { text, meal, items: r.items, unknown: r.unknown, source: 'local', editing: null };
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = 'Estimate with AI'; }
+      if (btn) { btn.disabled = false; btn.innerHTML = `${ICON.spark}<span>Estimate</span>`; }
     }
   } else {
     const r = parseMeal(text, st.customFoods);
@@ -397,6 +455,12 @@ function renderReview() {
     </div>
 
     ${canAI ? '<button class="btn ghost block" id="ask-ai" style="margin-bottom:8px">Ask the AI to estimate instead</button>' : ''}
+    ${d.items.length && !d.fromSaved ? `
+      <button class="btn ghost block" id="fav" style="margin-bottom:8px">${ICON.star}<span>Save to my foods for quick adding</span></button>
+      <div class="row fav-row" id="fav-row" hidden>
+        <input class="input" id="fav-name" value="${esc(shortLabel(d))}" aria-label="Name for this saved food" enterkeyhint="done">
+        <button class="btn small" id="fav-save" style="min-height:44px">Save</button>
+      </div>` : ''}
     <div class="actions">
       ${d.editing ? '<button class="btn danger" id="del">Delete</button>' : '<button class="btn ghost" data-close>Cancel</button>'}
       <button class="btn" id="save" ${d.items.length ? '' : 'disabled'}>${d.editing ? 'Save changes' : 'Save'}</button>
@@ -453,6 +517,22 @@ function renderReview() {
       toast(`AI estimate failed: ${err.message}`, 4500);
       ask.disabled = false; ask.textContent = 'Ask the AI to estimate instead';
     }
+  };
+  const favBtn = $('#fav', body);
+  if (favBtn) favBtn.onclick = () => {
+    const row = $('#fav-row', body);
+    row.hidden = false; favBtn.hidden = true;
+    const inp = $('#fav-name', body); inp.focus(); inp.select();
+  };
+  const favSave = $('#fav-save', body);
+  if (favSave) favSave.onclick = () => {
+    const name = $('#fav-name', body).value.trim();
+    if (!name) { $('#fav-name', body).focus(); return; }
+    if (!d.items.length) { toast('Nothing to save yet.'); return; }
+    store.saveFavourite({ id: uid(), name, text: d.text, items: structuredClone(d.items) });
+    $('#fav-row', body).hidden = true;
+    favBtn.hidden = false; favBtn.innerHTML = `${ICON.star}<span>Saved as “${esc(name)}”</span>`; favBtn.disabled = true;
+    toast(`Saved “${name}”. Find it under Saved on Today.`);
   };
   $('#save', body).onclick = () => {
     const items = d.items;
@@ -986,11 +1066,16 @@ function renderSettings() {
 
     <section class="card">
       <h2>My foods</h2>
+      ${(st.saved || []).map((f) => `
+        <div class="list-row">
+          <div><b>${esc(f.name)}</b><small class="num">Saved meal · ${fmt(totals(f.items).kcal)} kcal · ${fmt(totals(f.items).protein)} g protein · ${fmt(totals(f.items).fiber)} g fibre</small></div>
+          <button class="btn small danger" data-delfav="${f.id}">Delete</button>
+        </div>`).join('')}
       ${st.customFoods.length ? st.customFoods.map((f) => `
         <div class="list-row">
           <div><b>${esc(f.name)}</b><small class="num">${esc(f.portion)} · ${fmt(f.kcal)} kcal · ${fmt1(f.protein)} g protein · ${fmt1(f.fiber || 0)} g fibre</small></div>
           <button class="btn small danger" data-delfood="${esc(f.name)}">Delete</button>
-        </div>`).join('') : '<p class="note">Foods you add yourself show up here, e.g. your favourite protein bar.</p>'}
+        </div>`).join('') : ((st.saved || []).length ? '' : '<p class="note">Foods you save show up here and under <b>Saved</b> on Today, e.g. your coffee or favourite protein bar.</p>')}
       <button class="btn ghost block" id="add-food" style="margin-top:8px">+ Add a food</button>
     </section>
 
@@ -1042,6 +1127,7 @@ function renderSettings() {
     toast(key ? 'API key saved on this device' : 'API key removed');
   };
   $$('[data-delfood]').forEach((b) => b.onclick = () => { if (confirm(`Delete “${b.dataset.delfood}”?`)) { store.deleteCustomFood(b.dataset.delfood); render(); } });
+  $$('[data-delfav]').forEach((b) => b.onclick = () => { if (confirm('Delete this saved food?')) { store.deleteFavourite(b.dataset.delfav); render(); } });
   $('#add-food').onclick = () => openCustomFoodForm('');
   $('#export').onclick = exportBackup;
   $('#import').onclick = () => $('#import-file').click();

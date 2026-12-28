@@ -360,3 +360,42 @@ body { letter-spacing: -.005em; }
 .kcalbox { background: var(--accent-soft); }
 .kcalbox b { color: var(--accent); }
 @media (prefers-color-scheme: dark) { .kcalbox b { color: var(--text); } }
+
+/* ---------- Three rings + saved foods (v1.4) ---------- */
+.summary { grid-template-columns: 140px 1fr; gap: 6px 18px; }
+.rings { width: 140px; height: 140px; display: block; }
+.rings circle { fill: none; stroke-width: 10; }
+.rings .ring-fill { stroke-linecap: round; transition: stroke-dasharray .6s ease; }
+.summary-side { gap: 10px; }
+.ring-row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.ring-row-head i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.ring-row-head .num { font-weight: 400; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.ring-row-head .num b { color: var(--text); font-size: 17px; font-weight: 700; }
+.ring-row-foot { font-size: 12px; color: var(--muted); margin: 1px 0 0 14px; }
+.ring-row-foot .ok { color: var(--good); font-weight: 600; }
+.ring-row-foot .over { color: var(--warn); font-weight: 600; }
+.summary-foot { justify-content: flex-start; gap: 16px; }
+@media (max-width: 360px) { .summary { grid-template-columns: 1fr; justify-items: center; } .summary-side { width: 100%; } }
+
+/* Three equal action buttons */
+.actions3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.actions3 .btn { padding: 10px 6px; gap: 6px; font-size: 15px; min-width: 0; }
+.actions3 .btn .ico { width: 18px; height: 18px; flex: none; }
+.btn .ico { fill: none; }
+.chip.recent { max-width: 240px; }
+
+/* Saved foods sheet */
+.saved-list { margin: 4px 0 12px; }
+.saved-row { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 4px 0; }
+.saved-row:first-child { border-top: 0; }
+.saved-name { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 8px 0; }
+.saved-name b { display: block; font-size: 15px; }
+.saved-name small { color: var(--muted); font-size: 12.5px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty small { display: block; margin-top: 6px; font-size: 13px; }
+.fav-row { flex-wrap: nowrap; margin-bottom: 8px; }
+.fav-row .input { flex: 1; }
+.ring-row-head { font-size: 13px; align-items: center; }
+.ring-row-foot { margin: 0; font-size: 12px; font-weight: 400; white-space: nowrap; }
+.ring-row-val { font-size: 13px; color: var(--muted); margin-left: 14px; line-height: 1.25; }
+.ring-row-val b { font-size: 19px; color: var(--text); font-weight: 700; letter-spacing: -.02em; }
+.chips.scroll .chip { flex: none; }
