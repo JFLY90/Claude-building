@@ -15,7 +15,7 @@ const num = (s) => { const v = parseFloat(String(s ?? '').trim().replace(',', '.
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 // Shown in Settings so you can check which version the phone is running.
-const APP_VERSION = '1.2 (weight & photos)';
+const APP_VERSION = '1.3 (new look)';
 
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const MEAL_LABEL = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snacks' };
@@ -78,6 +78,45 @@ function meter({ label, color, value, target, unit, decimals = 0 }) {
     </div>`;
 }
 
+// Compact bar used beside the calorie ring.
+function miniMeter({ label, color, value, target, unit }) {
+  const pct = target ? value / target : 0;
+  const done = pct >= 1;
+  return `
+    <div class="mini">
+      <div class="mini-head"><span>${label}</span><span class="num"><b>${fmt(value)}</b> / ${fmt(target)} ${unit}</span></div>
+      <div class="bar thin" role="progressbar" aria-label="${label}" aria-valuenow="${Math.round(pct * 100)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(pct, 1) * 100}%;background:${color}"></span></div>
+      <div class="mini-foot">${done ? '<span class="ok">✓ Target reached</span>' : `${fmt(target - value)} ${unit} to go`}</div>
+    </div>`;
+}
+
+function summaryCard(t, target) {
+  const pct = target.kcal ? t.kcal / target.kcal : 0;
+  const left = Math.round(target.kcal - t.kcal);
+  const R = 52, C = 2 * Math.PI * R;
+  return `
+    <section class="card summary">
+      <div class="ring" role="img" aria-label="${fmt(t.kcal)} of ${fmt(target.kcal)} kcal eaten">
+        <svg viewBox="0 0 128 128" aria-hidden="true">
+          <circle cx="64" cy="64" r="${R}" class="ring-track"/>
+          <circle cx="64" cy="64" r="${R}" class="ring-fill" stroke-dasharray="${(Math.min(pct, 1) * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 64 64)"/>
+        </svg>
+        <div class="ring-text">
+          <b class="big num">${fmt(Math.abs(left))}</b>
+          <small${left < 0 ? ' class="over"' : ''}>${left < 0 ? 'kcal over' : 'kcal left'}</small>
+        </div>
+      </div>
+      <div class="summary-side">
+        ${miniMeter({ label: 'Protein', color: 'var(--protein)', value: t.protein, target: target.protein, unit: 'g' })}
+        ${miniMeter({ label: 'Fibre', color: 'var(--fiber)', value: t.fiber, target: target.fiber, unit: 'g' })}
+      </div>
+      <div class="summary-foot num">
+        <span><b>${fmt(t.kcal)}</b> / ${fmt(target.kcal)} kcal eaten</span>
+        <span>Carbs ${fmt(t.carbs)} g · Fat ${fmt(t.fat)} g</span>
+      </div>
+    </section>`;
+}
+
 // ---------- Today ----------
 function renderToday() {
   const day = ui.day;
@@ -109,12 +148,13 @@ function renderToday() {
     const gt = totals(list.flatMap((e) => e.items));
     return `
       <div class="meal-group">
-        <div class="meal-title"><span>${MEAL_LABEL[m]}</span><span class="num" style="text-transform:none;letter-spacing:0">${fmt(gt.kcal)} kcal · ${fmt(gt.protein)} g protein · ${fmt(gt.fiber)} g fibre</span></div>
+        <div class="meal-title"><span>${MEAL_LABEL[m]}</span><span class="num">${fmt(gt.kcal)} kcal</span></div>
         ${list.map((e) => {
           const et = totals(e.items);
           return `<button class="entry" data-entry="${e.id}">
-            <div class="txt"><span>${esc(e.text)}</span><small>${esc(e.time)}${e.viaPhoto ? ' · photo estimate' : e.source === 'ai' ? ' · AI estimate' : ''}</small></div>
-            <div class="nums num"><b>${fmt(et.kcal)}</b> kcal<br>${fmt(et.protein)} g protein<br>${fmt(et.fiber)} g fibre</div>
+            <div class="txt"><span>${esc(e.text)}</span>
+              <small class="num">${esc(e.time)}${e.viaPhoto ? ' · 📷' : e.source === 'ai' ? ' · AI' : ''} · ${fmt(et.protein)} g protein · ${fmt(et.fiber)} g fibre</small></div>
+            <div class="nums num"><b>${fmt(et.kcal)}</b> <span>kcal</span></div>
           </button>`;
         }).join('')}
       </div>`;
@@ -132,28 +172,20 @@ function renderToday() {
       </div>
     </header>
 
-    <section class="card">
-      ${meter({ label: 'Calories', color: 'var(--kcal)', value: t.kcal, target: target.kcal, unit: 'kcal' })}
-      ${meter({ label: 'Protein', color: 'var(--protein)', value: t.protein, target: target.protein, unit: 'g' })}
-      ${meter({ label: 'Fibre', color: 'var(--fiber)', value: t.fiber, target: target.fiber, unit: 'g' })}
-      <div class="macros two num">
-        <div class="macro"><small>Carbs</small><b>${fmt(t.carbs)}</b> g</div>
-        <div class="macro"><small>Fat</small><b>${fmt(t.fat)}</b> g</div>
-      </div>
-    </section>
+    ${summaryCard(t, target)}
 
     <section class="card log">
-      <h2>What did you eat?</h2>
+      <h2>Log food</h2>
       <textarea id="food-text" rows="3" placeholder="e.g. small bowl of greek yoghurt with 1 banana and a teaspoon of peanut butter" enterkeyhint="done">${esc(ui.draftText)}</textarea>
-      <div class="chips" role="radiogroup" aria-label="Meal">
-        ${MEALS.map((m) => `<button class="chip ${m === meal ? 'on' : ''}" data-meal="${m}" role="radio" aria-checked="${m === meal}">${MEAL_LABEL[m].replace('Snacks', 'Snack')}</button>`).join('')}
+      <div class="seg block" role="radiogroup" aria-label="Meal">
+        ${MEALS.map((m) => `<button class="${m === meal ? 'on' : ''}" data-meal="${m}" role="radio" aria-checked="${m === meal}">${MEAL_LABEL[m].replace('Snacks', 'Snack')}</button>`).join('')}
       </div>
-      <div class="row" style="flex-wrap:nowrap">
+      <div class="row actions-row">
         <button class="btn ghost" id="photo" aria-label="Estimate from a photo">${ICON.camera}<span>Photo</span></button>
         <button class="btn" id="estimate" style="flex:1">${aiOn ? 'Estimate with AI' : 'Estimate nutrition'}</button>
       </div>
       <input type="file" id="photo-input" accept="image/*" hidden>
-      ${recent.length ? `<div class="chips scroll" aria-label="Recent">${recent.map((e) => `<button class="chip" data-recent="${esc(e.text)}">↻ ${esc(e.text)}</button>`).join('')}</div>` : ''}
+      ${recent.length ? `<div class="recent-label">Recent</div><div class="chips scroll" aria-label="Recent">${recent.map((e) => `<button class="chip recent" data-recent="${esc(e.text)}">${esc(e.text)}</button>`).join('')}</div>` : ''}
     </section>
 
     <section class="card coach">
@@ -161,11 +193,12 @@ function renderToday() {
       <p class="headline">${esc(c.headline)}</p>
       ${c.tips.length ? `<ul>${c.tips.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       ${c.ideas.length ? `
+        <div class="ideas-label">Ideas that fit what's left</div>
         <div class="ideas">
           ${c.ideas.map((s) => `
             <div class="idea">
               <div><b>${esc(s.name)}</b><small class="num">${fmt(s.kcal)} kcal · ${fmt(s.p)} g protein · ${fmt(s.fb)} g fibre</small></div>
-              <button class="btn small ghost" data-idea="${esc(s.text)}" aria-label="Log ${esc(s.name)}">+ Log</button>
+              <button class="addbtn" data-idea="${esc(s.text)}" aria-label="Log ${esc(s.name)}">+</button>
             </div>`).join('')}
         </div>` : ''}
     </section>
