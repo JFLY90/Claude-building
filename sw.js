@@ -1,5 +1,5 @@
 // Offline support: always try the latest files, keep a copy for offline use.
-const CACHE = 'bite-v6';
+const CACHE = 'bite-v7';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/parser.js', 'js/foods.js', 'js/coach.js', 'js/store.js', 'js/ai.js', 'js/weight.js',

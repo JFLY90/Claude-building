@@ -15,7 +15,7 @@ const num = (s) => { const v = parseFloat(String(s ?? '').trim().replace(',', '.
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 // Shown in Settings so you can check which version the phone is running.
-const APP_VERSION = '1.4 (rings & saved foods)';
+const APP_VERSION = '1.4.1';
 
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const MEAL_LABEL = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snacks' };
@@ -183,9 +183,9 @@ function renderToday() {
         ${MEALS.map((m) => `<button class="${m === meal ? 'on' : ''}" data-meal="${m}" role="radio" aria-checked="${m === meal}">${MEAL_LABEL[m].replace('Snacks', 'Snack')}</button>`).join('')}
       </div>
       <div class="actions3">
-        <button class="btn" id="saved-open">${ICON.star}<span>Saved</span></button>
-        <button class="btn" id="photo" aria-label="Estimate from a photo">${ICON.camera}<span>Photo</span></button>
         <button class="btn" id="estimate" aria-label="${aiOn ? 'Estimate with AI' : 'Estimate nutrition'}">${ICON.spark}<span>Estimate</span></button>
+        <button class="btn" id="photo" aria-label="Estimate from a photo">${ICON.camera}<span>Photo</span></button>
+        <button class="btn" id="saved-open">${ICON.star}<span>Saved</span></button>
       </div>
       <input type="file" id="photo-input" accept="image/*" hidden>
       ${recent.length ? `<div class="recent-label">Recent</div><div class="chips scroll" aria-label="Recent">${recent.map((e) => `<button class="chip recent" data-recent="${esc(e.text)}" title="${esc(e.text)}">${esc(shortLabel(e))}</button>`).join('')}</div>` : ''}
