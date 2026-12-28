@@ -11,6 +11,9 @@ const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmt1 = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
+// Shown in Settings so you can check which version the phone is running.
+const APP_VERSION = '1.1 (fibre)';
+
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const MEAL_LABEL = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snacks' };
 const ICON = {
@@ -643,7 +646,8 @@ function renderSettings() {
       <p class="hint">Bite then opens full-screen like a normal app and works offline.</p>
     </section>`}
 
-    <p class="hint" style="text-align:center">Estimates are approximate: portions are guessed from your description. Good for trends, not lab precision.</p>`;
+    <p class="hint" style="text-align:center">Estimates are approximate: portions are guessed from your description. Good for trends, not lab precision.</p>
+    <p class="hint" style="text-align:center">Version ${APP_VERSION}</p>`;
 
   $('#targets').onsubmit = (e) => {
     e.preventDefault();
