@@ -23,7 +23,7 @@ const ui = { tab: 'today', day: store.today(), range: 7, draftText: '', meal: nu
 // Keep the idea list's numbers consistent with the estimator.
 for (const s of SUGGESTIONS) {
   const t = totals(parseMeal(s.text).items);
-  s.kcal = t.kcal; s.p = Math.round(t.protein);
+  s.kcal = t.kcal; s.p = Math.round(t.protein); s.fb = Math.round(t.fiber);
 }
 
 // ---------- Helpers ----------
@@ -67,7 +67,7 @@ function meter({ label, color, value, target, unit, decimals = 0 }) {
         <span style="width:${shown}%;background:${color}"></span>
         ${pct > 1 ? `<span class="over" style="width:100%"></span>` : ''}
       </div>
-      <div class="meter-foot"><span class="status">${pct >= 1 && label === 'Protein' ? '✓ Target reached' : status}</span><span class="num">${Math.round(pct * 100)}%</span></div>
+      <div class="meter-foot"><span class="status">${pct >= 1 && label !== 'Calories' ? '✓ Target reached' : status}</span><span class="num">${Math.round(pct * 100)}%</span></div>
     </div>`;
 }
 
@@ -102,12 +102,12 @@ function renderToday() {
     const gt = totals(list.flatMap((e) => e.items));
     return `
       <div class="meal-group">
-        <div class="meal-title"><span>${MEAL_LABEL[m]}</span><span class="num">${fmt(gt.kcal)} kcal · ${fmt(gt.protein)} g protein</span></div>
+        <div class="meal-title"><span>${MEAL_LABEL[m]}</span><span class="num" style="text-transform:none;letter-spacing:0">${fmt(gt.kcal)} kcal · ${fmt(gt.protein)} g protein · ${fmt(gt.fiber)} g fibre</span></div>
         ${list.map((e) => {
           const et = totals(e.items);
           return `<button class="entry" data-entry="${e.id}">
             <div class="txt"><span>${esc(e.text)}</span><small>${esc(e.time)}${e.source === 'ai' ? ' · AI estimate' : ''}</small></div>
-            <div class="nums num"><b>${fmt(et.kcal)}</b> kcal<br>${fmt(et.protein)} g protein</div>
+            <div class="nums num"><b>${fmt(et.kcal)}</b> kcal<br>${fmt(et.protein)} g protein<br>${fmt(et.fiber)} g fibre</div>
           </button>`;
         }).join('')}
       </div>`;
@@ -128,10 +128,10 @@ function renderToday() {
     <section class="card">
       ${meter({ label: 'Calories', color: 'var(--kcal)', value: t.kcal, target: target.kcal, unit: 'kcal' })}
       ${meter({ label: 'Protein', color: 'var(--protein)', value: t.protein, target: target.protein, unit: 'g' })}
-      <div class="macros num">
+      ${meter({ label: 'Fibre', color: 'var(--fiber)', value: t.fiber, target: target.fiber, unit: 'g' })}
+      <div class="macros two num">
         <div class="macro"><small>Carbs</small><b>${fmt(t.carbs)}</b> g</div>
         <div class="macro"><small>Fat</small><b>${fmt(t.fat)}</b> g</div>
-        <div class="macro"><small>Fiber</small><b>${fmt(t.fiber)}</b> g</div>
       </div>
     </section>
 
@@ -153,7 +153,7 @@ function renderToday() {
         <div class="ideas">
           ${c.ideas.map((s) => `
             <div class="idea">
-              <div><b>${esc(s.name)}</b><small class="num">${fmt(s.kcal)} kcal · ${fmt(s.p)} g protein</small></div>
+              <div><b>${esc(s.name)}</b><small class="num">${fmt(s.kcal)} kcal · ${fmt(s.p)} g protein · ${fmt(s.fb)} g fibre</small></div>
               <button class="btn small ghost" data-idea="${esc(s.text)}" aria-label="Log ${esc(s.name)}">+ Log</button>
             </div>`).join('')}
         </div>` : ''}
@@ -181,6 +181,14 @@ function renderToday() {
 
 // ---------- Review / edit sheet ----------
 let draft = null;
+
+const NUTRI_FIELDS = [
+  { key: 'kcal', label: 'kcal', decimals: false },
+  { key: 'protein', label: 'Protein g', decimals: true },
+  { key: 'fiber', label: 'Fibre g', decimals: true },
+];
+
+const totalBar = (t) => `<span>Total</span><span><b>${fmt(t.kcal)}</b> kcal · <b>${fmt(t.protein)}</b> g protein · <b>${fmt(t.fiber)}</b> g fibre</span>`;
 
 async function startReview(text, meal, useAI) {
   const st = store.getState();
@@ -233,9 +241,15 @@ function renderReview() {
         return `
         <div class="item" data-item="${it.id}">
           <div class="item-top">
-            <div><b>${esc(it.name)}</b>${it.source === 'ai' ? '<span class="tag">AI</span>' : it.source === 'custom' ? '<span class="tag">My food</span>' : ''}
+            <div><b>${esc(it.name)}</b>${it.source === 'ai' ? '<span class="tag">AI</span>' : it.source === 'custom' ? '<span class="tag">My food</span>' : ''}${it.edited ? '<span class="tag">Edited</span>' : ''}
               <div class="portion">${esc(it.portion)}</div></div>
-            <div class="k num"><b>${fmt(it.kcal * m)}</b> kcal<br>${fmt1(it.protein * m)} g protein</div>
+          </div>
+          <div class="nutri">
+            ${NUTRI_FIELDS.map((nf) => `
+              <label><span>${nf.label}</span>
+                <input class="input num" type="number" inputmode="decimal" min="0" step="any" data-field="${nf.key}"
+                  value="${nf.decimals ? fmt1(it[nf.key] * m).replace(/,/g, '') : Math.round(it[nf.key] * m)}" aria-label="${nf.label} for ${esc(it.name)}">
+              </label>`).join('')}
           </div>
           <div class="stepper">
             <button data-step="-1" aria-label="Smaller portion">−</button>
@@ -252,8 +266,8 @@ function renderReview() {
       <button class="btn small ghost" id="more-add" style="min-height:44px">Add</button>
     </div>
 
-    <div class="totalbar num"><span>Total</span><span><b>${fmt(t.kcal)}</b> kcal · <b>${fmt(t.protein)}</b> g protein</span></div>
-    <div class="hint" style="margin:-4px 0 12px" >Carbs ${fmt(t.carbs)} g · Fat ${fmt(t.fat)} g · Fiber ${fmt(t.fiber)} g</div>
+    <div class="totalbar num" id="review-total">${totalBar(t)}</div>
+    <div class="hint" style="margin:-4px 0 12px">Tap a number above to correct it. Carbs and fat follow the estimate.</div>
 
     <div class="chips" role="radiogroup" aria-label="Meal">
       ${MEALS.map((m) => `<button class="chip ${m === d.meal ? 'on' : ''}" data-rmeal="${m}">${MEAL_LABEL[m].replace('Snacks', 'Snack')}</button>`).join('')}
@@ -277,6 +291,14 @@ function renderReview() {
       renderReview();
     });
     $('[data-remove]', row).onclick = () => { d.items = d.items.filter((x) => x !== it); renderReview(); };
+    $$('[data-field]', row).forEach((inp) => inp.addEventListener('input', () => {
+      const v = parseFloat(inp.value.replace(',', '.'));
+      if (!Number.isFinite(v) || v < 0) return;
+      // Store per "as said" portion so the +/− buttons keep scaling the corrected value.
+      it[inp.dataset.field] = v / (it.mult ?? 1);
+      it.edited = true;
+      $('#review-total').innerHTML = totalBar(totals(d.items));
+    }));
   });
   $$('[data-rmeal]', body).forEach((b) => b.onclick = () => { d.meal = b.dataset.rmeal; renderReview(); });
   $$('[data-custom]', body).forEach((b) => b.onclick = () => openCustomFoodForm(b.dataset.custom, () => {
@@ -321,7 +343,7 @@ function renderReview() {
       ui.draftText = '';
       ui.meal = null;
       const t2 = totals(items);
-      toast(`Logged ${fmt(t2.kcal)} kcal · ${fmt(t2.protein)} g protein`);
+      toast(`Logged ${fmt(t2.kcal)} kcal · ${fmt(t2.protein)} g protein · ${fmt(t2.fiber)} g fibre`);
     }
     closeSheet();
     render();
@@ -346,6 +368,7 @@ function openCustomFoodForm(name = '', onSaved) {
         <label class="field"><span>Protein (g)</span><input class="input" name="protein" type="number" inputmode="decimal" min="0" step="any" required></label>
         <label class="field"><span>Carbs (g)</span><input class="input" name="carbs" type="number" inputmode="decimal" min="0" step="any"></label>
         <label class="field"><span>Fat (g)</span><input class="input" name="fat" type="number" inputmode="decimal" min="0" step="any"></label>
+        <label class="field"><span>Fibre (g)</span><input class="input" name="fiber" type="number" inputmode="decimal" min="0" step="any"></label>
       </div>
       <div class="actions">
         <button type="button" class="btn ghost" id="cf-cancel">Cancel</button>
@@ -359,7 +382,7 @@ function openCustomFoodForm(name = '', onSaved) {
     const v = Object.fromEntries(new FormData(f));
     store.saveCustomFood({
       name: v.name.trim(), portion: v.portion.trim() || '1 portion',
-      kcal: +v.kcal || 0, protein: +v.protein || 0, carbs: +v.carbs || 0, fat: +v.fat || 0, fiber: 0,
+      kcal: +v.kcal || 0, protein: +v.protein || 0, carbs: +v.carbs || 0, fat: +v.fat || 0, fiber: +v.fiber || 0,
     });
     toast(`Saved “${v.name.trim()}”`);
     if (onSaved) onSaved(); else { closeSheet(); render(); }
@@ -394,7 +417,7 @@ function historyData(n) {
   for (let i = n - 1; i >= 0; i--) {
     const key = store.addDays(today, -i);
     const t = dayTotals(key);
-    out.push({ key, kcal: t.kcal, protein: t.protein, count: store.entriesFor(key).length, target: store.targetFor(key) });
+    out.push({ key, kcal: t.kcal, protein: t.protein, fiber: t.fiber, count: store.entriesFor(key).length, target: store.targetFor(key) });
   }
   return out;
 }
@@ -451,14 +474,14 @@ function barChart({ id, data, value, target, color, unit }) {
     </div>`;
 }
 
-function wireChart(id, data, value, unit) {
+function wireChart(id, data, value, unit, targetOf) {
   const el = document.getElementById(id);
   if (!el) return;
   const svg = $('svg', el);
   let tip = null;
   const show = (i) => {
     const d = data[i];
-    const t = unit === 'kcal' ? d.target.kcal : d.target.protein;
+    const t = targetOf(d);
     const rect = $(`.hit rect[data-i="${i}"]`, svg);
     const box = svg.getBoundingClientRect();
     const rb = rect.getBoundingClientRect();
@@ -500,9 +523,12 @@ function renderHistory() {
     <div class="tiles num">
       <div class="tile"><small>Avg calories</small><b>${s.logged ? fmt(s.avgKcal) : '–'}</b><span>target ${fmt(s.avgKcalTarget || store.targetFor(store.today()).kcal)}</span></div>
       <div class="tile"><small>Avg protein</small><b>${s.logged ? fmt(s.avgProtein) + ' g' : '–'}</b><span>target ${fmt(s.avgProteinTarget || store.targetFor(store.today()).protein)} g</span></div>
+      <div class="tile"><small>Avg fibre</small><b>${s.logged ? fmt(s.avgFiber) + ' g' : '–'}</b><span>target ${fmt(s.avgFiberTarget || store.targetFor(store.today()).fiber)} g</span></div>
+      <div class="tile"><small>Calories within ±10%</small><b>${s.kcalOnTarget}/${s.logged}</b><span>logged days</span></div>
       <div class="tile"><small>Protein target hit</small><b>${s.proteinHits}/${s.logged}</b><span>logged days</span></div>
-      <div class="tile"><small>Calories within ±10%</small><b>${s.kcalOnTarget}/${s.logged}</b><span>logging streak: ${streak} day${streak === 1 ? '' : 's'}</span></div>
+      <div class="tile"><small>Fibre target hit</small><b>${s.fiberHits}/${s.logged}</b><span>logged days</span></div>
     </div>
+    <p class="hint" style="margin:-6px 0 14px">Logging streak: ${streak} day${streak === 1 ? '' : 's'}</p>
 
     <section class="card coach">
       <h2>Insights</h2>
@@ -522,23 +548,32 @@ function renderHistory() {
     </section>
 
     <section class="card">
+      <h2>Fibre per day</h2>
+      <div class="legend"><span><span class="dot" style="background:var(--fiber)"></span> Fibre</span><span><i></i>Target</span></div>
+      ${barChart({ id: 'ch-fiber', data, value: (d) => d.fiber, target: (d) => d.target.fiber, color: 'var(--fiber)', unit: 'g' })}
+    </section>
+
+    <section class="card">
       <h2>Days</h2>
       ${logged.length ? logged.map((d) => {
         const pOk = d.protein >= d.target.protein * 0.95;
+        const fOk = d.fiber >= d.target.fiber * 0.95;
         const kOk = Math.abs(d.kcal - d.target.kcal) <= d.target.kcal * 0.1;
         return `<button class="dayrow" data-day="${d.key}">
           <div class="d">${esc(prettyDay(d.key))}<small>${d.count} entr${d.count === 1 ? 'y' : 'ies'}</small></div>
           <div class="v num">${fmt(d.kcal)} kcal <span class="badge ${kOk ? 'ok' : 'no'}">${kOk ? '✓' : d.kcal > d.target.kcal ? '↑' : '↓'}</span><br>
-          ${fmt(d.protein)} g protein <span class="badge ${pOk ? 'ok' : 'no'}">${pOk ? '✓' : '↓'}</span></div>
+          ${fmt(d.protein)} g protein <span class="badge ${pOk ? 'ok' : 'no'}">${pOk ? '✓' : '↓'}</span><br>
+          ${fmt(d.fiber)} g fibre <span class="badge ${fOk ? 'ok' : 'no'}">${fOk ? '✓' : '↓'}</span></div>
         </button>`;
       }).join('') : '<div class="empty">No days logged in this period.</div>'}
-      <p class="hint">✓ = on target (calories within ±10%, protein at least 95%). Tap a day to see or edit it.</p>
+      <p class="hint">✓ = on target (calories within ±10%, protein and fibre at least 95%). Tap a day to see or edit it.</p>
     </section>`;
 
   $$('[data-range]').forEach((b) => b.onclick = () => { ui.range = +b.dataset.range; render(); });
   $$('[data-day]').forEach((b) => b.onclick = () => { ui.day = b.dataset.day; switchTab('today'); });
-  wireChart('ch-kcal', data, (d) => d.kcal, 'kcal');
-  wireChart('ch-protein', data, (d) => d.protein, 'g');
+  wireChart('ch-kcal', data, (d) => d.kcal, 'kcal', (d) => d.target.kcal);
+  wireChart('ch-protein', data, (d) => d.protein, 'g', (d) => d.target.protein);
+  wireChart('ch-fiber', data, (d) => d.fiber, 'g', (d) => d.target.fiber);
 }
 
 // ---------- Settings ----------
@@ -553,12 +588,13 @@ function renderSettings() {
     <section class="card">
       <h2>Daily targets</h2>
       <form id="targets">
-        <div class="grid2">
+        <div class="grid3">
           <label class="field"><span>Calories (kcal)</span><input class="input num" name="kcal" type="number" inputmode="numeric" min="800" max="6000" value="${tg.kcal}" required></label>
           <label class="field"><span>Protein (g)</span><input class="input num" name="protein" type="number" inputmode="numeric" min="20" max="400" value="${tg.protein}" required></label>
+          <label class="field"><span>Fibre (g)</span><input class="input num" name="fiber" type="number" inputmode="numeric" min="5" max="100" value="${tg.fiber}" required></label>
         </div>
         <button class="btn block">Save targets</button>
-        <p class="hint">Changes apply from today. Past days keep the targets they had, so your history stays fair.</p>
+        <p class="hint">Changes apply from today. Past days keep the targets they had, so your history stays fair. Most guidelines recommend about 30 g fibre a day for adults.</p>
       </form>
       <details style="margin-top:10px">
         <summary style="cursor:pointer;color:var(--text-2);font-size:14px">Not sure? Quick protein guide</summary>
@@ -579,7 +615,7 @@ function renderSettings() {
       <h2>My foods</h2>
       ${st.customFoods.length ? st.customFoods.map((f) => `
         <div class="list-row">
-          <div><b>${esc(f.name)}</b><small class="num">${esc(f.portion)} · ${fmt(f.kcal)} kcal · ${fmt1(f.protein)} g protein</small></div>
+          <div><b>${esc(f.name)}</b><small class="num">${esc(f.portion)} · ${fmt(f.kcal)} kcal · ${fmt1(f.protein)} g protein · ${fmt1(f.fiber || 0)} g fibre</small></div>
           <button class="btn small danger" data-delfood="${esc(f.name)}">Delete</button>
         </div>`).join('') : '<p class="note">Foods you add yourself show up here, e.g. your favourite protein bar.</p>'}
       <button class="btn ghost block" id="add-food" style="margin-top:8px">+ Add a food</button>
@@ -612,7 +648,7 @@ function renderSettings() {
   $('#targets').onsubmit = (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(e.target));
-    store.setTargets(Math.round(+v.kcal), Math.round(+v.protein));
+    store.setTargets(Math.round(+v.kcal), Math.round(+v.protein), Math.round(+v.fiber));
     toast('Targets saved');
   };
   $('#weight').oninput = (e) => {
@@ -667,11 +703,12 @@ async function exportBackup() {
 function welcome() {
   openSheet(`
     <h2>Welcome to Bite</h2>
-    <p class="note">Just describe what you eat, like <i>“small bowl of greek yoghurt with 1 banana and a teaspoon of peanut butter”</i>. Bite estimates the calories and protein, tracks them against your targets, and suggests what to eat next.</p>
+    <p class="note">Just describe what you eat, like <i>“small bowl of greek yoghurt with 1 banana and a teaspoon of peanut butter”</i>. Bite estimates the calories, protein and fibre, tracks them against your targets, and suggests what to eat next.</p>
     <form id="wf">
-      <div class="grid2">
+      <div class="grid3">
         <label class="field"><span>Daily calories (kcal)</span><input class="input num" name="kcal" type="number" inputmode="numeric" min="800" max="6000" value="2000" required></label>
         <label class="field"><span>Daily protein (g)</span><input class="input num" name="protein" type="number" inputmode="numeric" min="20" max="400" value="120" required></label>
+        <label class="field"><span>Daily fibre (g)</span><input class="input num" name="fiber" type="number" inputmode="numeric" min="5" max="100" value="30" required></label>
       </div>
       <p class="hint" style="margin:-4px 0 14px">You can change these any time in Settings.</p>
       <button class="btn block">Let's go</button>
@@ -679,7 +716,7 @@ function welcome() {
   $('#wf').onsubmit = (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(e.target));
-    store.setTargets(Math.round(+v.kcal), Math.round(+v.protein));
+    store.setTargets(Math.round(+v.kcal), Math.round(+v.protein), Math.round(+v.fiber));
     closeSheet(); render();
   };
 }

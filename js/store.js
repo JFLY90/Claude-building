@@ -34,15 +34,19 @@ function save() {
 
 export const getState = () => state;
 
+export const DEFAULT_FIBER = 30;
+
 export function targetFor(day) {
   const list = state.targets.filter((t) => t.from <= day).sort((a, b) => a.from.localeCompare(b.from));
-  return list[list.length - 1] || state.targets.slice().sort((a, b) => a.from.localeCompare(b.from))[0] || { kcal: 2000, protein: 120 };
+  const t = list[list.length - 1] || state.targets.slice().sort((a, b) => a.from.localeCompare(b.from))[0] || { kcal: 2000, protein: 120 };
+  // Targets saved before fibre tracking existed get the default fibre goal.
+  return { ...t, fiber: t.fiber ?? DEFAULT_FIBER };
 }
 
-export function setTargets(kcal, protein) {
+export function setTargets(kcal, protein, fiber) {
   const from = today();
   state.targets = state.targets.filter((t) => t.from !== from);
-  state.targets.push({ from, kcal, protein });
+  state.targets.push({ from, kcal, protein, fiber });
   state.onboarded = true;
   save();
 }

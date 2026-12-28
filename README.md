@@ -1,11 +1,12 @@
 # Bite — food & protein tracker
 
 Describe what you eat in plain words ("small bowl of greek yoghurt with 1 banana and a
-teaspoon of peanut butter"). Bite estimates calories, protein, carbs, fat and fiber, tracks
+teaspoon of peanut butter"). Bite estimates calories, protein, fibre, carbs and fat, tracks
 them against your daily targets, suggests what to eat next, and shows your progress over time.
 
 - **No weighing.** Portions like *small bowl*, *handful*, *2 slices*, *a teaspoon*, *200 g* are understood.
-- **Targets** for calories and protein; change them any time (past days keep the target they had).
+- **Targets** for calories, protein and fibre; change them any time (past days keep the target they had).
+- **Correct the numbers**: after an estimate you can edit the calories, protein and fibre of each food before saving.
 - **Coach** with tips and meal ideas that fit what's left of today.
 - **Progress** view: 7/30/90-day charts vs. target, averages, hit rate, logging streak.
 - **My foods** for things you eat often (e.g. your protein bar).

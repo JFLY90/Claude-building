@@ -258,5 +258,9 @@ export const SUGGESTIONS = [
   { name: 'Veg & hummus', text: 'carrot and cucumber with 2 tablespoons of hummus', kcal: 125, p: 3, when: ['snack'] },
   { name: 'Glass of milk', text: 'glass of milk', kcal: 118, p: 9, when: ['snack', 'breakfast'] },
   { name: 'Shrimp & vegetable stir fry', text: 'shrimp with vegetables and noodles', kcal: 530, p: 39, when: ['dinner'] },
+  { name: 'Apple & a handful of almonds', text: 'apple and a handful of almonds', kcal: 274, p: 7, when: ['snack'] },
+  { name: 'Chili with beans', text: 'bowl of chili con carne with beans', kcal: 560, p: 40, when: ['dinner', 'lunch'] },
+  { name: 'Wholegrain toast with hummus & tomato', text: '2 slices of wholemeal bread with 2 tablespoons of hummus and a tomato', kcal: 270, p: 10, when: ['breakfast', 'lunch', 'snack'] },
+  { name: 'Pear & skyr', text: 'pear and a pot of skyr', kcal: 196, p: 17, when: ['snack', 'breakfast'] },
   { name: 'Egg white omelette', text: '4 egg whites with spinach and tomato', kcal: 100, p: 16, when: ['breakfast', 'lunch', 'snack'] },
 ];

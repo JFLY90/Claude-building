@@ -1,5 +1,5 @@
 // Offline support: serve the app shell from cache, refresh it in the background.
-const CACHE = 'bite-v1';
+const CACHE = 'bite-v2';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/parser.js', 'js/foods.js', 'js/coach.js', 'js/store.js', 'js/ai.js',

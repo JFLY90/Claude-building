@@ -12,6 +12,7 @@
   --accent-soft: #e2efe8;
   --kcal: #eb6834;
   --protein: #2a78d6;
+  --fiber: #1baf7a;
   --track: #ebe9e2;
   --good: #1f7a3a;
   --warn: #b25c00;
@@ -36,6 +37,7 @@
     --accent-soft: #1e3329;
     --kcal: #d95926;
     --protein: #3987e5;
+    --fiber: #199e70;
     --track: #33322e;
     --good: #5cc07a;
     --warn: #e59a3d;
@@ -47,7 +49,7 @@
   color-scheme: dark;
   --bg: #151514; --card: #1f1f1d; --card-2: #282826; --line: #34332f; --text: #f4f3ee; --text-2: #c3c2b7;
   --muted: #8f8d85; --accent: #4cb08a; --accent-ink: #0e1a14; --accent-soft: #1e3329; --kcal: #d95926;
-  --protein: #3987e5; --track: #33322e; --good: #5cc07a; --warn: #e59a3d; --danger: #e66767; --shadow: none;
+  --protein: #3987e5; --fiber: #199e70; --track: #33322e; --good: #5cc07a; --warn: #e59a3d; --danger: #e66767; --shadow: none;
 }
 
 * { box-sizing: border-box; }
@@ -100,6 +102,7 @@ main {
 .meter-foot { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-top: 5px; }
 .meter-foot .status { color: var(--text-2); font-weight: 500; }
 .macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+.macros.two { grid-template-columns: repeat(2, 1fr); }
 .macro { background: var(--card-2); border-radius: 12px; padding: 8px 10px; }
 .macro small { display: block; color: var(--muted); font-size: 12px; }
 .macro b { font-size: 16px; }
@@ -176,6 +179,9 @@ main {
 .item-top .k b { font-size: 16px; color: var(--text); }
 .item .portion { color: var(--muted); font-size: 14px; }
 .tag { font-size: 11px; border-radius: 6px; padding: 1px 6px; background: var(--card-2); color: var(--muted); margin-left: 6px; vertical-align: 2px; font-weight: 500; }
+.nutri { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+.nutri label span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.nutri .input { padding: 8px 10px; font-size: 16px; font-weight: 600; text-align: center; border-radius: 10px; }
 .stepper { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .stepper button { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: var(--card-2); font-size: 18px; line-height: 1; padding: 0; }
 .stepper .mult { min-width: 56px; text-align: center; font-weight: 600; }
@@ -195,6 +201,8 @@ label.field > span { display: block; font-size: 14px; color: var(--text-2); marg
 }
 .input:focus { border-color: var(--accent); background: var(--card); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.grid3 .field > span { font-size: 13px; }
 .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0 12px; }
 .switch input { width: 48px; height: 28px; appearance: none; background: var(--track); border-radius: 99px; position: relative; transition: background .2s; flex: none; margin: 0; }
