@@ -1,5 +1,5 @@
-// Offline support: serve the app shell from cache, refresh it in the background.
-const CACHE = 'bite-v2';
+// Offline support: always try the latest files, keep a copy for offline use.
+const CACHE = 'bite-v3';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/parser.js', 'js/foods.js', 'js/coach.js', 'js/store.js', 'js/ai.js',
@@ -21,14 +21,14 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  // Stale-while-revalidate: instant from cache, updated copy next launch.
+  // Network first, so a new version shows up on the next launch;
+  // fall back to the saved copy when offline.
   e.respondWith(
-    caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(e.request, { ignoreSearch: true });
-      const network = fetch(e.request)
-        .then((res) => { if (res.ok) cache.put(e.request, res.clone()); return res; })
-        .catch(() => cached);
-      return cached || network;
-    }),
+    fetch(e.request, { cache: 'no-cache' })
+      .then((res) => {
+        if (res.ok) caches.open(CACHE).then((c) => c.put(e.request, res.clone()));
+        return res;
+      })
+      .catch(() => caches.match(e.request, { ignoreSearch: true })),
   );
 });
