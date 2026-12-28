@@ -102,11 +102,17 @@ export function deleteCustomFood(name) {
 
 export function setSettings(patch) { Object.assign(state.settings, patch); save(); }
 
-export function exportData() { return JSON.stringify(state, null, 2); }
+// Backups never contain the API key: it's a secret and the file may be shared or synced.
+export function exportData() {
+  return JSON.stringify({ ...state, settings: { ...state.settings, apiKey: '', useAI: false } }, null, 2);
+}
 export function importData(json) {
   const data = JSON.parse(json);
   if (!data || typeof data !== 'object' || !data.days) throw new Error('This is not a Bite backup file.');
+  // Keep the key already on this phone; backups don't carry one.
+  const { apiKey, useAI } = state.settings;
   state = { ...blank(), ...data };
+  state.settings = { ...blank().settings, ...data.settings, apiKey: apiKey || data.settings?.apiKey || '', useAI: apiKey ? useAI : !!data.settings?.useAI };
   save();
 }
 export function resetAll() { state = blank(); save(); }
