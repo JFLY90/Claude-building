@@ -1,8 +1,8 @@
 // Offline support: always try the latest files, keep a copy for offline use.
-const CACHE = 'bite-v3';
+const CACHE = 'bite-v4';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/parser.js', 'js/foods.js', 'js/coach.js', 'js/store.js', 'js/ai.js',
+  'js/app.js', 'js/parser.js', 'js/foods.js', 'js/coach.js', 'js/store.js', 'js/ai.js', 'js/weight.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

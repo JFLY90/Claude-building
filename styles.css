@@ -13,6 +13,7 @@
   --kcal: #eb6834;
   --protein: #2a78d6;
   --fiber: #1baf7a;
+  --weight: #4a3aa7;
   --track: #ebe9e2;
   --good: #1f7a3a;
   --warn: #b25c00;
@@ -38,6 +39,7 @@
     --kcal: #d95926;
     --protein: #3987e5;
     --fiber: #199e70;
+    --weight: #9085e9;
     --track: #33322e;
     --good: #5cc07a;
     --warn: #e59a3d;
@@ -49,7 +51,7 @@
   color-scheme: dark;
   --bg: #151514; --card: #1f1f1d; --card-2: #282826; --line: #34332f; --text: #f4f3ee; --text-2: #c3c2b7;
   --muted: #8f8d85; --accent: #4cb08a; --accent-ink: #0e1a14; --accent-soft: #1e3329; --kcal: #d95926;
-  --protein: #3987e5; --fiber: #199e70; --track: #33322e; --good: #5cc07a; --warn: #e59a3d; --danger: #e66767; --shadow: none;
+  --protein: #3987e5; --fiber: #199e70; --weight: #9085e9; --track: #33322e; --good: #5cc07a; --warn: #e59a3d; --danger: #e66767; --shadow: none;
 }
 
 * { box-sizing: border-box; }
@@ -266,3 +268,16 @@ ol.steps li + li { margin-top: 4px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---------- Weight & photo ---------- */
+.hero { font-size: 15px; color: var(--text-2); margin-bottom: 2px; }
+.hero b { font-size: 36px; color: var(--text); letter-spacing: -.02em; }
+.hero small { color: var(--muted); font-size: 13px; margin-left: 4px; }
+.weigh { display: grid; grid-template-columns: 1fr 1.25fr auto; gap: 8px; }
+.weigh .input { min-width: 0; }
+.kcalbox { background: var(--card-2); border-radius: 14px; padding: 12px 14px; margin: 14px 0 10px; }
+.kcalbox small { color: var(--text-2); font-size: 14px; }
+.kcalbox b { display: block; font-size: 30px; letter-spacing: -.02em; line-height: 1.2; }
+.btn .ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+img.photo { display: block; width: 100%; max-height: 280px; object-fit: cover; border-radius: 14px; margin: 4px 0 12px; }
+textarea.input { resize: vertical; }

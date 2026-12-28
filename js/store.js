@@ -14,6 +14,9 @@ const blank = () => ({
   targets: [],
   days: {}, // { 'YYYY-MM-DD': [entry] }
   customFoods: [],
+  weights: [], // [{ date: 'YYYY-MM-DD', kg }]
+  profile: null, // { sex, birthYear, heightCm, activity }
+  goal: null, // { kg, date, startKg, startDate }
   settings: { apiKey: '', useAI: false, model: '' },
   onboarded: false,
 });
@@ -50,6 +53,22 @@ export function setTargets(kcal, protein, fiber) {
   state.onboarded = true;
   save();
 }
+
+// Keep protein and fibre targets, change only calories (used by the weight goal).
+export function setCalorieTarget(kcal) {
+  const cur = targetFor(today());
+  setTargets(kcal, cur.protein, cur.fiber);
+}
+
+export function addWeight(date, kg) {
+  state.weights = state.weights.filter((w) => w.date !== date);
+  state.weights.push({ date, kg });
+  state.weights.sort((a, b) => a.date.localeCompare(b.date));
+  save();
+}
+export function deleteWeight(date) { state.weights = state.weights.filter((w) => w.date !== date); save(); }
+export function setProfile(profile) { state.profile = profile; save(); }
+export function setGoal(goal) { state.goal = goal; save(); }
 
 export const entriesFor = (day) => state.days[day] || [];
 

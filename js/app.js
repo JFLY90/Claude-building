@@ -1,6 +1,7 @@
 import { parseMeal, totals } from './parser.js';
 import { SUGGESTIONS } from './foods.js';
-import { estimateWithClaude, DEFAULT_MODEL } from './ai.js';
+import { estimateWithClaude, estimateFromPhoto, DEFAULT_MODEL } from './ai.js';
+import * as wt from './weight.js';
 import { coach, mealSlot, summarize, insights } from './coach.js';
 import * as store from './store.js';
 
@@ -9,19 +10,22 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmt1 = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
+// Accepts both 12.5 and 12,5 (Dutch keyboards type a comma).
+const num = (s) => { const v = parseFloat(String(s ?? '').trim().replace(',', '.')); return Number.isFinite(v) ? v : 0; };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 // Shown in Settings so you can check which version the phone is running.
-const APP_VERSION = '1.1 (fibre)';
+const APP_VERSION = '1.2 (weight & photos)';
 
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const MEAL_LABEL = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snacks' };
 const ICON = {
   left: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
   right: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
+  camera: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
 };
 
-const ui = { tab: 'today', day: store.today(), range: 7, draftText: '', meal: null };
+const ui = { tab: 'today', day: store.today(), range: 7, weightRange: 90, draftText: '', meal: null };
 
 // Keep the idea list's numbers consistent with the estimator.
 for (const s of SUGGESTIONS) {
@@ -109,7 +113,7 @@ function renderToday() {
         ${list.map((e) => {
           const et = totals(e.items);
           return `<button class="entry" data-entry="${e.id}">
-            <div class="txt"><span>${esc(e.text)}</span><small>${esc(e.time)}${e.source === 'ai' ? ' · AI estimate' : ''}</small></div>
+            <div class="txt"><span>${esc(e.text)}</span><small>${esc(e.time)}${e.viaPhoto ? ' · photo estimate' : e.source === 'ai' ? ' · AI estimate' : ''}</small></div>
             <div class="nums num"><b>${fmt(et.kcal)}</b> kcal<br>${fmt(et.protein)} g protein<br>${fmt(et.fiber)} g fibre</div>
           </button>`;
         }).join('')}
@@ -144,7 +148,11 @@ function renderToday() {
       <div class="chips" role="radiogroup" aria-label="Meal">
         ${MEALS.map((m) => `<button class="chip ${m === meal ? 'on' : ''}" data-meal="${m}" role="radio" aria-checked="${m === meal}">${MEAL_LABEL[m].replace('Snacks', 'Snack')}</button>`).join('')}
       </div>
-      <button class="btn block" id="estimate">${aiOn ? 'Estimate with AI' : 'Estimate nutrition'}</button>
+      <div class="row" style="flex-wrap:nowrap">
+        <button class="btn ghost" id="photo" aria-label="Estimate from a photo">${ICON.camera}<span>Photo</span></button>
+        <button class="btn" id="estimate" style="flex:1">${aiOn ? 'Estimate with AI' : 'Estimate nutrition'}</button>
+      </div>
+      <input type="file" id="photo-input" accept="image/*" hidden>
       ${recent.length ? `<div class="chips scroll" aria-label="Recent">${recent.map((e) => `<button class="chip" data-recent="${esc(e.text)}">↻ ${esc(e.text)}</button>`).join('')}</div>` : ''}
     </section>
 
@@ -175,6 +183,19 @@ function renderToday() {
   $$('[data-recent]').forEach((b) => b.onclick = () => { ui.draftText = b.dataset.recent; ta.value = ui.draftText; ta.focus(); });
   $$('[data-idea]').forEach((b) => b.onclick = () => startReview(b.dataset.idea, c.slot || meal, false));
   $$('[data-entry]').forEach((b) => b.onclick = () => openEntry(b.dataset.entry));
+  $('#photo').onclick = () => {
+    if (!st.settings.apiKey) { photoNeedsKey(); return; }
+    $('#photo-input').click();
+  };
+  $('#photo-input').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const img = await preparePhoto(file);
+      openPhotoSheet(img, ui.meal || meal, ta.value.trim());
+    } catch { toast("Couldn't read that photo. Try another one."); }
+  };
   $('#estimate').onclick = () => {
     const text = ta.value.trim();
     if (!text) { ta.focus(); toast('Describe what you ate first.'); return; }
@@ -222,6 +243,71 @@ function openEntry(id) {
   renderReview();
 }
 
+// ---------- Photo estimate ----------
+function photoNeedsKey() {
+  openSheet(`
+    <h2>Estimate from a photo</h2>
+    <p class="note">Take a picture of your plate and Claude estimates what's on it, with calories, protein and fibre per food. You can correct anything before saving.</p>
+    <p class="note">This uses AI, so it needs your own Anthropic API key (about 1–2 cents per photo). Add it under <b>Settings → AI estimates</b>.</p>
+    <div class="actions">
+      <button class="btn ghost" data-close>Not now</button>
+      <button class="btn" id="go-settings">Go to Settings</button>
+    </div>`);
+  $('#go-settings').onclick = () => { closeSheet(); switchTab('settings'); setTimeout(() => $('#api-key')?.scrollIntoView({ block: 'center' }), 50); };
+}
+
+// Shrink the photo before sending: faster, cheaper, and plenty of detail for food.
+async function preparePhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const draw = (max, q) => {
+      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', q);
+    };
+    const full = draw(1280, 0.85);
+    return { b64: full.split(',')[1], thumb: draw(480, 0.8) };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function openPhotoSheet(img, meal, note) {
+  let m = meal;
+  openSheet(`
+    <h2>Estimate from photo</h2>
+    <img class="photo" src="${img.thumb}" alt="Your food photo">
+    <label class="field"><span>Anything the photo doesn't show? (optional)</span>
+      <textarea class="input" id="photo-note" rows="2" placeholder="e.g. large plate, cooked in butter, oat milk in the coffee">${esc(note)}</textarea></label>
+    <div class="chips" role="radiogroup" aria-label="Meal">
+      ${MEALS.map((x) => `<button class="chip ${x === m ? 'on' : ''}" data-pmeal="${x}">${MEAL_LABEL[x].replace('Snacks', 'Snack')}</button>`).join('')}
+    </div>
+    <div class="actions">
+      <button class="btn ghost" data-close>Cancel</button>
+      <button class="btn" id="photo-go">Estimate</button>
+    </div>
+    <p class="hint">Tip: shoot from a bit above with the whole plate in view. A fork or hand in the picture helps judge size.</p>`);
+  $$('[data-pmeal]').forEach((b) => b.onclick = () => { m = b.dataset.pmeal; $$('[data-pmeal]').forEach((x) => x.classList.toggle('on', x === b)); });
+  $('#photo-go').onclick = async () => {
+    const btn = $('#photo-go');
+    const noteText = $('#photo-note').value.trim();
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Looking…';
+    const st = store.getState();
+    try {
+      const r = await estimateFromPhoto(img.b64, noteText, st.settings.apiKey, st.settings.model || DEFAULT_MODEL);
+      if (!r.items.length) { toast("Couldn't spot any food in that photo."); btn.disabled = false; btn.textContent = 'Estimate'; return; }
+      draft = { text: r.title || 'Photo meal', meal: m, items: r.items, unknown: [], source: 'ai', viaPhoto: true, photo: img.thumb, editing: null };
+      renderReview();
+    } catch (err) {
+      toast(`Photo estimate failed: ${err.message}`, 4500);
+      if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Try again'; }
+    }
+  };
+}
+
 function renderReview() {
   const d = draft;
   const t = totals(d.items);
@@ -229,6 +315,7 @@ function renderReview() {
   const canAI = !!st.settings.apiKey && d.source !== 'ai';
   openSheet(`
     <h2>${d.editing ? 'Edit entry' : 'Check & save'}</h2>
+    ${d.photo ? `<img class="photo" src="${d.photo}" alt="">` : ''}
     <p class="said">“${esc(d.text)}”</p>
 
     ${d.unknown.length ? `
@@ -250,7 +337,7 @@ function renderReview() {
           <div class="nutri">
             ${NUTRI_FIELDS.map((nf) => `
               <label><span>${nf.label}</span>
-                <input class="input num" type="number" inputmode="decimal" min="0" step="any" data-field="${nf.key}"
+                <input class="input num" type="text" inputmode="decimal" autocomplete="off" min="0" step="any" data-field="${nf.key}"
                   value="${nf.decimals ? fmt1(it[nf.key] * m).replace(/,/g, '') : Math.round(it[nf.key] * m)}" aria-label="${nf.label} for ${esc(it.name)}">
               </label>`).join('')}
           </div>
@@ -342,6 +429,7 @@ function renderReview() {
     } else {
       store.addEntry(ui.day, {
         id: uid(), time: ui.day === store.today() ? nowTime() : '12:00', meal: d.meal, text: d.text, items, source: d.source,
+        ...(d.viaPhoto ? { viaPhoto: true } : {}),
       });
       ui.draftText = '';
       ui.meal = null;
@@ -367,11 +455,11 @@ function openCustomFoodForm(name = '', onSaved) {
       <label class="field"><span>Name (what you'll type)</span><input class="input" name="name" required value="${esc(name)}" autocapitalize="off"></label>
       <label class="field"><span>One portion is…</span><input class="input" name="portion" placeholder="e.g. 1 bar, 1 bowl, 1 sandwich" value="1 portion"></label>
       <div class="grid2">
-        <label class="field"><span>Calories (kcal)</span><input class="input" name="kcal" type="number" inputmode="decimal" min="0" step="any" required></label>
-        <label class="field"><span>Protein (g)</span><input class="input" name="protein" type="number" inputmode="decimal" min="0" step="any" required></label>
-        <label class="field"><span>Carbs (g)</span><input class="input" name="carbs" type="number" inputmode="decimal" min="0" step="any"></label>
-        <label class="field"><span>Fat (g)</span><input class="input" name="fat" type="number" inputmode="decimal" min="0" step="any"></label>
-        <label class="field"><span>Fibre (g)</span><input class="input" name="fiber" type="number" inputmode="decimal" min="0" step="any"></label>
+        <label class="field"><span>Calories (kcal)</span><input class="input" name="kcal" type="text" inputmode="decimal" autocomplete="off" min="0" step="any" required></label>
+        <label class="field"><span>Protein (g)</span><input class="input" name="protein" type="text" inputmode="decimal" autocomplete="off" min="0" step="any" required></label>
+        <label class="field"><span>Carbs (g)</span><input class="input" name="carbs" type="text" inputmode="decimal" autocomplete="off" min="0" step="any"></label>
+        <label class="field"><span>Fat (g)</span><input class="input" name="fat" type="text" inputmode="decimal" autocomplete="off" min="0" step="any"></label>
+        <label class="field"><span>Fibre (g)</span><input class="input" name="fiber" type="text" inputmode="decimal" autocomplete="off" min="0" step="any"></label>
       </div>
       <div class="actions">
         <button type="button" class="btn ghost" id="cf-cancel">Cancel</button>
@@ -385,7 +473,7 @@ function openCustomFoodForm(name = '', onSaved) {
     const v = Object.fromEntries(new FormData(f));
     store.saveCustomFood({
       name: v.name.trim(), portion: v.portion.trim() || '1 portion',
-      kcal: +v.kcal || 0, protein: +v.protein || 0, carbs: +v.carbs || 0, fat: +v.fat || 0, fiber: +v.fiber || 0,
+      kcal: num(v.kcal), protein: num(v.protein), carbs: num(v.carbs), fat: num(v.fat), fiber: num(v.fiber),
     });
     toast(`Saved “${v.name.trim()}”`);
     if (onSaved) onSaved(); else { closeSheet(); render(); }
@@ -579,6 +667,255 @@ function renderHistory() {
   wireChart('ch-fiber', data, (d) => d.fiber, 'g', (d) => d.target.fiber);
 }
 
+// ---------- Weight ----------
+const fmtKg = (kg) => (Math.round(kg * 10) / 10).toFixed(1);
+const signed = (x, d = 1) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${Math.abs(x).toFixed(d)}`;
+const longDate = (k) => store.parseKey(k).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function weightChart({ id, weights, goal, from, today }) {
+  const W = 340, H = 180, L = 34, R = 8, T = 12, B = 22;
+  const iw = W - L - R, ih = H - T - B;
+  const pts = weights.filter((w) => w.date >= from);
+  const x0 = store.parseKey(from).getTime(), x1 = Math.max(store.parseKey(today).getTime(), x0 + 86400000);
+  const x = (k) => L + ((store.parseKey(k).getTime() - x0) / (x1 - x0)) * iw;
+  const vals = pts.map((p) => p.kg).concat(goal?.kg ? [goal.kg] : []);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = Math.max(0.5, (hi - lo) * 0.15);
+  lo = Math.floor(lo - pad); hi = Math.ceil(hi + pad);
+  const step = [0.5, 1, 2, 5, 10, 20].find((s) => (hi - lo) / s <= 5) || 20;
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const y = (v) => T + ih - ((v - lo) / (hi - lo)) * ih;
+  const ticks = []; for (let v = lo; v <= hi + 1e-9; v += step) ticks.push(+v.toFixed(1));
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.kg).toFixed(1)}`).join(' ');
+  const span = (x1 - x0) / 86400000;
+  const labels = [0, 0.5, 1].map((f) => {
+    const d = new Date(x0 + f * (x1 - x0));
+    return `<text x="${L + f * iw}" y="${H - 6}" text-anchor="${f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}">${d.toLocaleDateString('en-GB', span > 300 ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' })}</text>`;
+  }).join('');
+  return `
+    <div class="chart" id="${id}">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight over time${goal?.kg ? ` with goal ${goal.kg} kg` : ''}">
+        <g class="grid">${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`).join('')}</g>
+        <g class="axis">${ticks.map((v) => `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}${labels}</g>
+        ${goal?.kg ? `<line class="target" x1="${L}" x2="${W - R}" y1="${y(goal.kg)}" y2="${y(goal.kg)}"/>` : ''}
+        <path d="${line}" fill="none" stroke="var(--weight)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        <g>${pts.map((p, i) => `<circle data-i="${i}" cx="${x(p.date)}" cy="${y(p.kg)}" r="${pts.length > 40 ? 2.5 : 4}" fill="var(--weight)" stroke="var(--card)" stroke-width="2"/>`).join('')}</g>
+        <rect class="wt-hit" x="${L}" y="${T}" width="${iw}" height="${ih}" fill="transparent"/>
+      </svg>
+    </div>`;
+}
+
+function wireWeightChart(id, weights, from) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const svg = $('svg', el);
+  const pts = weights.filter((w) => w.date >= from);
+  const circles = $$('circle', svg);
+  let tip = null;
+  const show = (clientX) => {
+    if (!pts.length) return;
+    const box = svg.getBoundingClientRect();
+    let best = 0, bestD = Infinity;
+    circles.forEach((c, i) => { const d = Math.abs(c.getBoundingClientRect().left + c.getBoundingClientRect().width / 2 - clientX); if (d < bestD) { bestD = d; best = i; } });
+    const c = circles[best].getBoundingClientRect();
+    tip ||= Object.assign(document.createElement('div'), { className: 'tip' });
+    if (!tip.isConnected) el.appendChild(tip);
+    tip.textContent = `${store.parseKey(pts[best].date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}: ${fmtKg(pts[best].kg)} kg`;
+    const half = tip.offsetWidth / 2 + 2;
+    tip.style.left = `${Math.min(Math.max(c.left - box.left + c.width / 2, half), box.width - half)}px`;
+    tip.style.top = `${Math.max(24, c.top - box.top)}px`;
+    circles.forEach((x, i) => x.setAttribute('r', i === best ? 6 : (pts.length > 40 ? 2.5 : 4)));
+  };
+  const hit = $('.wt-hit', svg);
+  hit.addEventListener('pointermove', (e) => show(e.clientX));
+  hit.addEventListener('click', (e) => show(e.clientX));
+}
+
+function renderWeight() {
+  const st = store.getState();
+  const today = store.today();
+  const weights = wt.sortedWeights(st.weights);
+  const last = weights[weights.length - 1];
+  const p = wt.plan({ profile: st.profile, goal: st.goal, weights, today });
+  const curTarget = store.targetFor(today);
+  const observed = wt.observedMaintenance({ weights, days: historyData(28), today });
+  const goal = st.goal;
+  const range = ui.weightRange;
+  // Start the chart at the first weigh-in when that's later than the range start.
+  const rangeStart = range ? store.addDays(today, -range) : (weights[0]?.date || today);
+  const from = weights[0] && weights[0].date > rangeStart ? weights[0].date : rangeStart;
+
+  let goalCard = '';
+  if (p.needs === 'weight' || p.needs === 'profile' || p.needs === 'goal') {
+    goalCard = `
+      <section class="card">
+        <h2>Goal</h2>
+        <p class="note">Set a goal weight and a date. Bite works out how many calories a day get you there, and you can use that as your calorie target.</p>
+        <button class="btn block" id="goal-edit">Set goal</button>
+      </section>`;
+  } else {
+    const start = goal.startKg ?? p.kg;
+    const total = goal.kg - start;
+    const done = total ? Math.min(1, Math.max(0, (p.kg - start) / total)) : 1;
+    const trendLine = p.trendPerWeek == null
+      ? 'Weigh in a few times a week. After about a week, Bite shows your real trend here.'
+      : p.reached ? ''
+      : p.wrongWay ? `Your trend is ${signed(p.trendPerWeek, 2)} kg/week, away from your goal.`
+      : p.projected ? `Your trend: ${signed(p.trendPerWeek, 2)} kg/week. At this pace you reach ${fmtKg(goal.kg)} kg around ${p.projected}${p.onTrack ? ', on track ✓' : ', later than planned'}.`
+      : `Your trend: ${signed(p.trendPerWeek, 2)} kg/week (about stable).`;
+    const diff = p.kcal - curTarget.kcal;
+    goalCard = `
+      <section class="card">
+        <h2>Goal</h2>
+        <div class="meter-head"><span class="meter-label">${fmtKg(goal.kg)} kg by ${longDate(goal.date)}</span></div>
+        <div class="bar"><span style="width:${done * 100}%;background:var(--weight)"></span></div>
+        <div class="meter-foot"><span class="status">${p.reached ? '✓ Goal reached!' : `${fmtKg(Math.abs(p.toGo))} kg to ${p.toGo < 0 ? 'lose' : 'gain'} · ${Math.max(0, Math.round(p.weeksLeft))} weeks left`}</span><span class="num">${Math.round(done * 100)}%</span></div>
+        ${p.reached ? '' : `<p class="hint">Needed pace: ${signed(p.ratePerWeek, 2)} kg/week.</p>`}
+
+        <div class="kcalbox">
+          <small>${p.reached ? 'To stay at this weight, eat about' : 'To get there on time, eat about'}</small>
+          <b class="num">${fmt(p.kcal)} kcal</b><small>a day</small>
+          <p class="hint" style="margin-top:6px">Maintenance ≈ ${fmt(p.tdee)} kcal${p.reached ? '' : ` ${p.adjust < 0 ? '−' : '+'} ${fmt(Math.abs(p.kcal - p.tdee))} kcal ${p.adjust < 0 ? 'deficit' : 'surplus'}`}. Based on your weight, height, age and activity.</p>
+        </div>
+        ${p.warnings.map((w) => `<div class="warnbox">${esc(w)}</div>`).join('')}
+        ${Math.abs(diff) >= 50
+          ? `<button class="btn block" id="use-kcal">Use ${fmt(p.kcal)} kcal as my calorie target</button><p class="hint">Your current target is ${fmt(curTarget.kcal)} kcal. Protein and fibre targets stay the same.</p>`
+          : '<p class="hint">✓ Your daily calorie target matches this plan.</p>'}
+        ${trendLine ? `<p class="note" style="margin:12px 0 0">${esc(trendLine)}</p>` : ''}
+        ${observed ? `<p class="hint">From your food log and weight trend, your real maintenance looks closer to ${fmt(observed)} kcal. That's only reliable if you log everything you eat.</p>` : ''}
+        <p class="hint">Protein to keep muscle${p.toGo < 0 ? ' while losing weight' : ''}: about ${Math.round(p.kg * 1.6)}–${Math.round(p.kg * 2.2)} g a day. Your target: ${curTarget.protein} g.</p>
+        <button class="btn ghost block" id="goal-edit" style="margin-top:10px">Edit goal & details</button>
+      </section>`;
+  }
+
+  const recent = [...weights].reverse().slice(0, 12);
+  $('#view').innerHTML = `
+    <header class="topbar"><div><h1>Weight</h1><div class="sub">Weigh-ins, goal and calories</div></div></header>
+
+    <section class="card">
+      <h2>Weigh in</h2>
+      ${last ? `<div class="hero num"><b>${fmtKg(p.kg)}</b> kg <small>${weights.length > 1 ? '7-day average' : ''}</small></div>
+        <p class="hint" style="margin:0 0 12px">Last: ${fmtKg(last.kg)} kg ${last.date === today ? 'today' : `on ${longDate(last.date)}`}${goal?.startKg != null ? ` · ${signed(p.kg - goal.startKg)} kg since you set your goal` : ''}</p>` : ''}
+      <form id="weigh" class="weigh">
+        <input class="input num" name="kg" type="text" inputmode="decimal" autocomplete="off" step="0.1" min="25" max="350" placeholder="${last ? fmtKg(last.kg) : 'kg'}" required aria-label="Weight in kg">
+        <input class="input" name="date" type="date" value="${today}" max="${today}" aria-label="Date">
+        <button class="btn">Save</button>
+      </form>
+      <p class="hint">For consistent numbers, weigh yourself in the morning before eating. Daily ups and downs of 0.5–1 kg are normal water, not fat.</p>
+    </section>
+
+    ${goalCard}
+
+    ${weights.length ? `
+    <section class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <h2 style="margin:0">Weight over time</h2>
+        <div class="seg">${[[30, '30d'], [90, '90d'], [365, '1y'], [0, 'All']].map(([r, l]) => `<button class="${r === range ? 'on' : ''}" data-wrange="${r}">${l}</button>`).join('')}</div>
+      </div>
+      ${goal?.kg ? '<div class="legend"><span><span class="dot" style="background:var(--weight)"></span> Weight</span><span><i></i>Goal</span></div>' : ''}
+      ${weights.some((w) => w.date >= from) ? weightChart({ id: 'ch-weight', weights, goal, from, today }) : '<div class="empty">No weigh-ins in this period.</div>'}
+    </section>
+
+    <section class="card">
+      <h2>Weigh-ins</h2>
+      ${recent.map((w, i) => {
+        const prev = recent[i + 1];
+        return `<button class="dayrow" data-wdate="${w.date}">
+          <div class="d">${esc(prettyDay(w.date))}</div>
+          <div class="v num"><b>${fmtKg(w.kg)} kg</b>${prev ? `<br><small>${signed(w.kg - prev.kg)} kg</small>` : ''}</div>
+        </button>`;
+      }).join('')}
+      <p class="hint">Tap a weigh-in to change or delete it.</p>
+    </section>` : ''}`;
+
+  $('#weigh').onsubmit = (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
+    const kg = parseFloat(String(v.kg).replace(',', '.'));
+    if (!(kg > 25 && kg < 350)) { toast('Enter your weight in kg.'); return; }
+    store.addWeight(v.date || today, Math.round(kg * 10) / 10);
+    if (!store.getState().goal) toast('Saved. Now set a goal to get a calorie plan.');
+    else toast(`Saved ${fmtKg(kg)} kg`);
+    render();
+  };
+  $$('#goal-edit').forEach((b) => b.onclick = openGoalSheet);
+  const use = $('#use-kcal');
+  if (use) use.onclick = () => { store.setCalorieTarget(p.kcal); toast(`Calorie target set to ${fmt(p.kcal)} kcal`); render(); };
+  $$('[data-wrange]').forEach((b) => b.onclick = () => { ui.weightRange = +b.dataset.wrange; render(); });
+  $$('[data-wdate]').forEach((b) => b.onclick = () => openWeighIn(b.dataset.wdate));
+  wireWeightChart('ch-weight', weights, from);
+}
+
+function openWeighIn(date) {
+  const w = store.getState().weights.find((x) => x.date === date);
+  if (!w) return;
+  openSheet(`
+    <h2>${esc(prettyDay(date))}</h2>
+    <form id="wedit">
+      <label class="field"><span>Weight (kg)</span><input class="input num" name="kg" type="text" inputmode="decimal" autocomplete="off" step="0.1" min="25" max="350" value="${fmtKg(w.kg)}" required></label>
+      <div class="actions">
+        <button type="button" class="btn danger" id="wdel">Delete</button>
+        <button class="btn">Save</button>
+      </div>
+    </form>`);
+  $('#wedit').onsubmit = (e) => {
+    e.preventDefault();
+    const kg = parseFloat(String(new FormData(e.target).get('kg')).replace(',', '.'));
+    if (!(kg > 25 && kg < 350)) return;
+    store.addWeight(date, Math.round(kg * 10) / 10);
+    closeSheet(); render();
+  };
+  $('#wdel').onclick = () => { if (confirm('Delete this weigh-in?')) { store.deleteWeight(date); closeSheet(); render(); } };
+}
+
+function openGoalSheet() {
+  const st = store.getState();
+  const pr = st.profile || {};
+  const g = st.goal || {};
+  const cur = wt.currentWeight(st.weights);
+  const today = store.today();
+  const defDate = store.addDays(today, 84);
+  openSheet(`
+    <h2>Goal & details</h2>
+    <p class="note">Your details are used only on this phone, to estimate how many calories you burn.</p>
+    <form id="goalf">
+      ${cur == null ? `<label class="field"><span>Current weight (kg)</span><input class="input num" name="now" type="text" inputmode="decimal" autocomplete="off" step="0.1" min="25" max="350" required></label>` : ''}
+      <div class="grid2">
+        <label class="field"><span>Goal weight (kg)</span><input class="input num" name="kg" type="text" inputmode="decimal" autocomplete="off" step="0.1" min="25" max="350" value="${g.kg ?? ''}" required></label>
+        <label class="field"><span>Reach it by</span><input class="input" name="date" type="date" min="${store.addDays(today, 7)}" value="${g.date || defDate}" required></label>
+      </div>
+      <div class="grid3">
+        <label class="field"><span>Sex</span><select class="input" name="sex" required>
+          <option value="" ${!pr.sex ? 'selected' : ''} disabled>Choose</option>
+          <option value="female" ${pr.sex === 'female' ? 'selected' : ''}>Female</option>
+          <option value="male" ${pr.sex === 'male' ? 'selected' : ''}>Male</option></select></label>
+        <label class="field"><span>Year of birth</span><input class="input num" name="birthYear" type="number" inputmode="numeric" min="1920" max="${Number(today.slice(0, 4)) - 14}" value="${pr.birthYear ?? ''}" required></label>
+        <label class="field"><span>Height (cm)</span><input class="input num" name="heightCm" type="number" inputmode="numeric" min="120" max="230" value="${pr.heightCm ?? ''}" required></label>
+      </div>
+      <label class="field"><span>How active are you?</span><select class="input" name="activity">
+        ${wt.ACTIVITY.map((a) => `<option value="${a.value}" ${(pr.activity ?? 1.375) === a.value ? 'selected' : ''}>${a.label} (${a.hint})</option>`).join('')}
+      </select></label>
+      <div class="actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button class="btn">Save goal</button>
+      </div>
+    </form>`);
+  $('#goalf').onsubmit = (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
+    if (v.now) store.addWeight(today, Math.round(num(v.now) * 10) / 10);
+    store.setProfile({ sex: v.sex, birthYear: Math.round(num(v.birthYear)), heightCm: Math.round(num(v.heightCm)), activity: num(v.activity) });
+    const kg = Math.round(num(v.kg) * 10) / 10;
+    const now = wt.currentWeight(store.getState().weights);
+    // Progress is measured from where you were when the goal weight was set.
+    const keepStart = g.kg === kg && g.startKg != null;
+    store.setGoal({ kg, date: v.date, startKg: keepStart ? g.startKg : Math.round(now * 10) / 10, startDate: keepStart ? g.startDate : today });
+    closeSheet();
+    toast('Goal saved');
+    render();
+  };
+}
+
 // ---------- Settings ----------
 function renderSettings() {
   const st = store.getState();
@@ -601,15 +938,15 @@ function renderSettings() {
       </form>
       <details style="margin-top:10px">
         <summary style="cursor:pointer;color:var(--text-2);font-size:14px">Not sure? Quick protein guide</summary>
-        <label class="field" style="margin-top:10px"><span>Your weight (kg)</span><input class="input num" id="weight" type="number" inputmode="decimal" placeholder="e.g. 75"></label>
+        <label class="field" style="margin-top:10px"><span>Your weight (kg)</span><input class="input num" id="weight" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 75"></label>
         <p class="note" id="guide">A common range for active adults is 1.6–2.2 g protein per kg of body weight.</p>
       </details>
     </section>
 
     <section class="card">
       <h2>AI estimates (optional)</h2>
-      <p class="note">The built-in estimator works offline and knows ~150 common foods and dishes. For unusual meals, you can let Claude estimate instead, using your own Anthropic API key. Your key is stored only on this phone and sent only to Anthropic. Each estimate costs a fraction of a cent.</p>
-      <div class="switch"><span>Use AI for estimates</span><input type="checkbox" id="use-ai" ${st.settings.useAI ? 'checked' : ''} aria-label="Use AI for estimates"></div>
+      <p class="note">The built-in estimator works offline and knows ~150 common foods and dishes. With your own Anthropic API key, Claude can also estimate typed meals and <b>photos of your food</b> (the 📷 Photo button on Today). Your key is stored only on this phone and sent only to Anthropic. A typed estimate costs a fraction of a cent, a photo about 1–2 cents.</p>
+      <div class="switch"><span>Use AI for typed meals too</span><input type="checkbox" id="use-ai" ${st.settings.useAI ? 'checked' : ''} aria-label="Use AI for estimates"></div>
       <label class="field"><span>Anthropic API key</span><input class="input" id="api-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…" value="${esc(st.settings.apiKey)}"></label>
       <p class="hint">Get a key at console.anthropic.com → API keys.</p>
     </section>
@@ -735,6 +1072,7 @@ function switchTab(tab) {
 }
 function render() {
   if (ui.tab === 'today') renderToday();
+  else if (ui.tab === 'weight') renderWeight();
   else if (ui.tab === 'history') renderHistory();
   else renderSettings();
 }
