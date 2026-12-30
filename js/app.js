@@ -15,7 +15,7 @@ const num = (s) => { const v = parseFloat(String(s ?? '').trim().replace(',', '.
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 // Shown in Settings so you can check which version the phone is running.
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.5.0';
 
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const MEAL_LABEL = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snacks' };
@@ -271,7 +271,7 @@ function openSaved(meal) {
         <button class="saved-name" data-sopen="${i}"><b>${esc(s.name)}</b><small class="num">${fmt(s.t.kcal)} kcal · ${fmt(s.t.protein)} g protein · ${fmt(s.t.fiber)} g fibre${s.sub ? ` · ${esc(s.sub)}` : ''}</small></button>
         <button class="addbtn" data-sadd="${i}" aria-label="Log ${esc(s.name)}">+</button>
       </div>`).join('')}</div>`
-    : `<div class="empty">Nothing saved yet.<br><small>When you check a meal before saving it, tap <b>Save to my foods</b>. Your coffee, usual breakfast or protein shake is then one tap away.</small></div>`}
+    : `<div class="empty">Nothing saved yet.<br><small>When you check a meal before saving it, tap the star. Your coffee, usual breakfast or protein shake is then one tap away.</small></div>`}
     <div class="actions"><button class="btn ghost" data-close>Close</button></div>`);
   const body = $('#sheet-body');
   $$('[data-smeal]', body).forEach((b) => b.onclick = () => {
@@ -303,7 +303,12 @@ const NUTRI_FIELDS = [
   { key: 'fiber', label: 'Fibre g', decimals: true },
 ];
 
-const totalBar = (t) => `<span>Total</span><span><b>${fmt(t.kcal)}</b> kcal · <b>${fmt(t.protein)}</b> g protein · <b>${fmt(t.fiber)}</b> g fibre</span>`;
+const reviewTotal = (t) => `
+  <div class="rv-kcal"><b>${fmt(t.kcal)}</b> kcal</div>
+  <div class="rv-macros">
+    <span><i style="background:var(--protein)"></i><b>${fmt(t.protein)} g</b> protein</span>
+    <span><i style="background:var(--fiber)"></i><b>${fmt(t.fiber)} g</b> fibre</span>
+  </div>`;
 
 async function startReview(text, meal, useAI) {
   const st = store.getState();
@@ -399,15 +404,58 @@ function openPhotoSheet(img, meal, note) {
   };
 }
 
+// One food: portion buttons up front. Several foods: a plain list, tap one to adjust it.
 function renderReview() {
   const d = draft;
-  const t = totals(d.items);
   const st = store.getState();
   const canAI = !!st.settings.apiKey && d.source !== 'ai';
+  const single = d.items.length === 1;
+  const title = single ? d.items[0].name : d.items.length ? shortLabel(d) : 'No foods found';
+  const sub = single ? d.items[0].portion : d.items.length ? `${d.items.length} foods` : `“${d.text}”`;
+
+  const stepper = (it) => `
+    <div class="rv-step">
+      <span>Portion</span>
+      <button data-step="-1" aria-label="Smaller portion">−</button>
+      <b class="num">${it.mult ?? 1}×</b>
+      <button data-step="1" aria-label="Bigger portion">+</button>
+    </div>`;
+  const fields = (it) => `
+    <div class="nutri">
+      ${NUTRI_FIELDS.map((nf) => `
+        <label><span>${nf.label}</span>
+          <input class="input num" type="text" inputmode="decimal" autocomplete="off" data-field="${nf.key}"
+            value="${nf.decimals ? fmt1(it[nf.key] * (it.mult ?? 1)).replace(/,/g, '') : Math.round(it[nf.key] * (it.mult ?? 1))}" aria-label="${nf.label} for ${esc(it.name)}">
+        </label>`).join('')}
+    </div>`;
+
+  const foods = single ? `
+    <div class="rv-one" data-item="${d.items[0].id}">
+      ${stepper(d.items[0])}
+      ${d.openItem === d.items[0].id ? fields(d.items[0]) : ''}
+    </div>` : d.items.length ? `
+    <div class="rv-list">${d.items.map((it) => {
+      const open = d.openItem === it.id;
+      return `
+      <div class="rv-food ${open ? 'open' : ''}" data-item="${it.id}">
+        <button class="rv-row" data-toggle aria-expanded="${open}">
+          <span class="rv-name"><b>${esc(it.name)}</b><small>${esc(it.portion)}${(it.mult ?? 1) === 1 ? '' : ` · ${it.mult}×`}</small></span>
+          <span class="num"><span data-rowkcal>${fmt(it.kcal * (it.mult ?? 1))}</span> <small>kcal</small></span>
+          ${ICON.right}
+        </button>
+        ${open ? `<div class="rv-edit">${stepper(it)}${fields(it)}<button class="rv-link danger" data-remove>Remove</button></div>` : ''}
+      </div>`;
+    }).join('')}</div>` : '';
+
   openSheet(`
-    <h2>${d.editing ? 'Edit entry' : 'Check & save'}</h2>
+    <div class="rv-head">
+      <div><h2>${esc(title)}</h2><p>${esc(sub)}</p></div>
+      ${d.items.length && !d.fromSaved ? `<button class="iconbtn ${d.fav ? 'on' : ''}" id="fav" aria-pressed="${!!d.fav}" aria-label="Save to my foods">${ICON.star}</button>` : ''}
+      <button class="iconbtn" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
     ${d.photo ? `<img class="photo" src="${d.photo}" alt="">` : ''}
-    <p class="said">“${esc(d.text)}”</p>
+
+    ${d.items.length ? `<div class="rv-total num" id="review-total">${reviewTotal(totals(d.items))}</div>` : ''}
 
     ${d.unknown.length ? `
       <div class="warnbox">
@@ -416,55 +464,25 @@ function renderReview() {
         <div class="hint" style="margin:0">Or add it below in other words${canAI ? ', or ask the AI' : ''}.</div>
       </div>` : ''}
 
-    <div id="items">
-      ${d.items.length ? d.items.map((it) => {
-        const m = it.mult ?? 1;
-        return `
-        <div class="item" data-item="${it.id}">
-          <div class="item-top">
-            <div><b>${esc(it.name)}</b>${it.source === 'ai' ? '<span class="tag">AI</span>' : it.source === 'custom' ? '<span class="tag">My food</span>' : ''}${it.edited ? '<span class="tag">Edited</span>' : ''}
-              <div class="portion">${esc(it.portion)}</div></div>
-          </div>
-          <div class="nutri">
-            ${NUTRI_FIELDS.map((nf) => `
-              <label><span>${nf.label}</span>
-                <input class="input num" type="text" inputmode="decimal" autocomplete="off" min="0" step="any" data-field="${nf.key}"
-                  value="${nf.decimals ? fmt1(it[nf.key] * m).replace(/,/g, '') : Math.round(it[nf.key] * m)}" aria-label="${nf.label} for ${esc(it.name)}">
-              </label>`).join('')}
-          </div>
-          <div class="stepper">
-            <button data-step="-1" aria-label="Smaller portion">−</button>
-            <span class="mult num">${m === 1 ? 'as said' : '×' + m}</span>
-            <button data-step="1" aria-label="Bigger portion">+</button>
-            <button class="rm" data-remove aria-label="Remove ${esc(it.name)}">Remove</button>
-          </div>
-        </div>`;
-      }).join('') : '<div class="empty">No foods found yet.</div>'}
+    ${foods}
+
+    <div class="rv-links">
+      ${single ? `<button class="rv-link" id="edit-one">${d.openItem === d.items[0].id ? 'Hide numbers' : 'Edit numbers'}</button>` : ''}
+      ${d.adding || !d.items.length ? '' : '<button class="rv-link" id="more-open">Add food</button>'}
+      ${canAI ? '<button class="rv-link" id="ask-ai">Ask the AI</button>' : ''}
     </div>
-
-    <div class="row" style="flex-wrap:nowrap">
-      <input class="input" id="more" placeholder="Add something else…" enterkeyhint="done">
-      <button class="btn small ghost" id="more-add" style="min-height:44px">Add</button>
-    </div>
-
-    <div class="totalbar num" id="review-total">${totalBar(t)}</div>
-    <div class="hint" style="margin:-4px 0 12px">Tap a number above to correct it. Carbs and fat follow the estimate.</div>
-
-    <div class="chips" role="radiogroup" aria-label="Meal">
-      ${MEALS.map((m) => `<button class="chip ${m === d.meal ? 'on' : ''}" data-rmeal="${m}">${MEAL_LABEL[m].replace('Snacks', 'Snack')}</button>`).join('')}
-    </div>
-
-    ${canAI ? '<button class="btn ghost block" id="ask-ai" style="margin-bottom:8px">Ask the AI to estimate instead</button>' : ''}
-    ${d.items.length && !d.fromSaved ? `
-      <button class="btn ghost block" id="fav" style="margin-bottom:8px">${ICON.star}<span>Save to my foods for quick adding</span></button>
-      <div class="row fav-row" id="fav-row" hidden>
-        <input class="input" id="fav-name" value="${esc(shortLabel(d))}" aria-label="Name for this saved food" enterkeyhint="done">
-        <button class="btn small" id="fav-save" style="min-height:44px">Save</button>
+    ${d.adding || !d.items.length ? `
+      <div class="rv-add">
+        <input class="input" id="more" placeholder="e.g. a banana" aria-label="Add another food" enterkeyhint="done">
+        <button class="btn ghost" id="more-add">Add</button>
       </div>` : ''}
-    <div class="actions">
-      ${d.editing ? '<button class="btn danger" id="del">Delete</button>' : '<button class="btn ghost" data-close>Cancel</button>'}
-      <button class="btn" id="save" ${d.items.length ? '' : 'disabled'}>${d.editing ? 'Save changes' : 'Save'}</button>
+
+    <div class="seg block" role="radiogroup" aria-label="Meal">
+      ${MEALS.map((m) => `<button class="${m === d.meal ? 'on' : ''}" data-rmeal="${m}" role="radio" aria-checked="${m === d.meal}">${MEAL_LABEL[m].replace('Snacks', 'Snack')}</button>`).join('')}
     </div>
+
+    <button class="btn block" id="save" ${d.items.length ? '' : 'disabled'}>${d.editing ? 'Save changes' : 'Save'}</button>
+    ${d.editing ? '<button class="rv-link danger rv-del" id="del">Delete entry</button>' : ''}
   `);
 
   const body = $('#sheet-body');
@@ -473,20 +491,28 @@ function renderReview() {
     $$('[data-step]', row).forEach((b) => b.onclick = () => {
       const steps = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
       const cur = steps.findIndex((s) => s >= (it.mult ?? 1));
-      const next = steps[Math.min(steps.length - 1, Math.max(0, (cur < 0 ? 3 : cur) + +b.dataset.step))];
-      it.mult = next;
+      it.mult = steps[Math.min(steps.length - 1, Math.max(0, (cur < 0 ? 3 : cur) + +b.dataset.step))];
       renderReview();
     });
-    $('[data-remove]', row).onclick = () => { d.items = d.items.filter((x) => x !== it); renderReview(); };
+    const toggle = $('[data-toggle]', row);
+    if (toggle) toggle.onclick = () => { d.openItem = d.openItem === it.id ? null : it.id; renderReview(); };
+    const rm = $('[data-remove]', row);
+    if (rm) rm.onclick = () => { d.items = d.items.filter((x) => x !== it); d.openItem = null; d.fav = null; renderReview(); };
     $$('[data-field]', row).forEach((inp) => inp.addEventListener('input', () => {
       const v = parseFloat(inp.value.replace(',', '.'));
       if (!Number.isFinite(v) || v < 0) return;
-      // Store per "as said" portion so the +/− buttons keep scaling the corrected value.
+      // Store per 1× portion so the +/− buttons keep scaling the corrected value.
       it[inp.dataset.field] = v / (it.mult ?? 1);
       it.edited = true;
-      $('#review-total').innerHTML = totalBar(totals(d.items));
+      $('#review-total').innerHTML = reviewTotal(totals(d.items));
+      const k = $('[data-rowkcal]', row);
+      if (k) k.textContent = fmt(it.kcal * (it.mult ?? 1));
     }));
   });
+  const editOne = $('#edit-one', body);
+  if (editOne) editOne.onclick = () => { d.openItem = d.openItem ? null : d.items[0].id; renderReview(); };
+  const moreOpen = $('#more-open', body);
+  if (moreOpen) moreOpen.onclick = () => { d.adding = true; renderReview(); $('#more').focus(); };
   $$('[data-rmeal]', body).forEach((b) => b.onclick = () => { d.meal = b.dataset.rmeal; renderReview(); });
   $$('[data-custom]', body).forEach((b) => b.onclick = () => openCustomFoodForm(b.dataset.custom, () => {
     const r = parseMeal(d.text, store.getState().customFoods);
@@ -502,10 +528,11 @@ function renderReview() {
     d.items.push(...r.items);
     d.text = `${d.text}, ${txt}`;
     d.unknown = [...d.unknown, ...r.unknown];
+    d.adding = false; d.openItem = null; d.fav = null;
     renderReview();
   };
-  $('#more-add', body).onclick = addMore;
-  more.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addMore(); } });
+  if (more) $('#more-add', body).onclick = addMore;
+  more?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addMore(); } });
   const ask = $('#ask-ai', body);
   if (ask) ask.onclick = async () => {
     ask.disabled = true; ask.innerHTML = '<span class="spinner"></span> Asking…';
@@ -515,27 +542,34 @@ function renderReview() {
       renderReview();
     } catch (err) {
       toast(`AI estimate failed: ${err.message}`, 4500);
-      ask.disabled = false; ask.textContent = 'Ask the AI to estimate instead';
+      ask.disabled = false; ask.textContent = 'Ask the AI';
     }
   };
+  // Star: keep this food for one-tap logging. Tapping again undoes it.
   const favBtn = $('#fav', body);
   if (favBtn) favBtn.onclick = () => {
-    const row = $('#fav-row', body);
-    row.hidden = false; favBtn.hidden = true;
-    const inp = $('#fav-name', body); inp.focus(); inp.select();
-  };
-  const favSave = $('#fav-save', body);
-  if (favSave) favSave.onclick = () => {
-    const name = $('#fav-name', body).value.trim();
-    if (!name) { $('#fav-name', body).focus(); return; }
-    if (!d.items.length) { toast('Nothing to save yet.'); return; }
-    store.saveFavourite({ id: uid(), name, text: d.text, items: structuredClone(d.items) });
-    $('#fav-row', body).hidden = true;
-    favBtn.hidden = false; favBtn.innerHTML = `${ICON.star}<span>Saved as “${esc(name)}”</span>`; favBtn.disabled = true;
-    toast(`Saved “${name}”. Find it under Saved on Today.`);
+    if (d.fav) {
+      store.deleteFavourite(d.fav.id);
+      if (d.fav.replaced) store.saveFavourite(d.fav.replaced);
+      d.fav = null;
+      toast('Removed from saved foods');
+    } else {
+      let name = shortLabel(d);
+      if (d.items.length > 1) {
+        name = (prompt('Name for this meal', name) || '').trim();
+        if (!name) return;
+      }
+      const replaced = (store.getState().saved || []).find((f) => f.name.toLowerCase() === name.toLowerCase());
+      d.fav = { id: uid(), name, replaced };
+      store.saveFavourite({ id: d.fav.id, name, text: d.text, items: structuredClone(d.items) });
+      toast(`Saved “${name}”. Find it under Saved on Today.`);
+    }
+    renderReview();
   };
   $('#save', body).onclick = () => {
     const items = d.items;
+    // Numbers corrected after starring: update the saved food too.
+    if (d.fav) store.saveFavourite({ id: d.fav.id, name: d.fav.name, text: d.text, items: structuredClone(items) });
     if (d.editing) {
       store.updateEntry(d.editing.day, d.editing.id, { items, meal: d.meal, text: d.text, source: d.source });
       toast('Entry updated');
