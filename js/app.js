@@ -15,7 +15,7 @@ const num = (s) => { const v = parseFloat(String(s ?? '').trim().replace(',', '.
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 // Shown in Settings so you can check which version the phone is running.
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const MEAL_LABEL = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snacks' };
@@ -319,7 +319,7 @@ async function startReview(text, meal, useAI) {
       const items = await estimateWithClaude(text, st.settings.apiKey, st.settings.model || DEFAULT_MODEL);
       draft = { text, meal, items, unknown: [], source: 'ai', editing: null };
     } catch (err) {
-      toast(`AI estimate failed: ${err.message} Using the built-in estimator.`, 4500);
+      toast(`AI estimate failed: ${err.message.replace(/[.!]?$/, '.')} Using the built-in estimator.`, 4500);
       const r = parseMeal(text, st.customFoods);
       draft = { text, meal, items: r.items, unknown: r.unknown, source: 'local', editing: null };
     } finally {
@@ -410,7 +410,8 @@ function renderReview() {
   const st = store.getState();
   const canAI = !!st.settings.apiKey && d.source !== 'ai';
   const single = d.items.length === 1;
-  const title = single ? d.items[0].name : d.items.length ? shortLabel(d) : 'No foods found';
+  // Photos keep the dish name the AI gave them (e.g. "Chicken curry with rice").
+  const title = d.viaPhoto && d.items.length && d.text ? d.text : single ? d.items[0].name : d.items.length ? shortLabel(d) : 'No foods found';
   const sub = single ? d.items[0].portion : d.items.length ? `${d.items.length} foods` : `“${d.text}”`;
 
   const stepper = (it) => `
@@ -554,7 +555,7 @@ function renderReview() {
       d.fav = null;
       toast('Removed from saved foods');
     } else {
-      let name = shortLabel(d);
+      let name = d.viaPhoto && d.text ? d.text : shortLabel(d);
       if (d.items.length > 1) {
         name = (prompt('Name for this meal', name) || '').trim();
         if (!name) return;
